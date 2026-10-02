@@ -10,7 +10,7 @@ fit_eigenbayes <- function(Y, H,v_0=5){
 }
 
 eigenbayes_point_est <- function(
-    Y, s_Y, k,v_0=5,
+    Y, s_Y, k,v_0=5
 ){
   p <- ncol(Y)
   n <- nrow(Y)
@@ -24,7 +24,7 @@ eigenbayes_point_est <- function(
   D <- diag(as.vector(d))
   sigmas_sq <- colSums((Y - tcrossprod(U) %*% Y)^2 ) /  (n - k)
   sigma_sq_0 <- mean(sigmas_sq)
-  signals_magnitude <- (d^2 - d_bar_sq)^alpha
+  signals_magnitude <- (d^2 - d_bar_sq)
   phis_sq <-(signals_magnitude) / sum(signals_magnitude)  * k
   
   taus_sq <- diag(V %*% diag(d^2 - d_bar_sq) %*% t(V)) /
@@ -88,13 +88,6 @@ eigenbayes_posterior_samples <- function(
   if(is.null(eb_fit$rho_sq)){
     eb_fit <- compute_rho_sq(eb_fit, subsample_index, spherical_idyosincratic_covariance=spherical_idyosincratic_covariance)
   }
-  #Lambda_samples <- array(NA, dim=c(n_MC, p_index, k))
-  #for(t in 1:n_MC){
-  #  for(j in 1:p_index){
-  #    lambda_j <- eb_fit$Lambda_hat[subsample_index[j],] + rnorm(k, 0, 1) * sqrt(eb_fit$rho_sq * sigmas_sq_samples[t,j]) * 1/sqrt(n + 1/eb_fit$taus_sq[subsample_index[j]]*1/eb_fit$phis_sq)
-  #    Lambda_samples[t, j, ] <- lambda_j
-  #   }
-  #}
   Lambda_samples <- sample_Lambda(
     eb_fit$Lambda_hat, subsample_index, eb_fit$taus_sq,eb_fit$eb_fit$phis_sq, 
     sigmas_sq_samples, eb_fit$rho_sq, n

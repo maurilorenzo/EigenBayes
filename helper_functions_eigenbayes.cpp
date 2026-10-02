@@ -53,7 +53,7 @@ arma::cube sample_Lambda(
   if (phis_sq.n_elem != k)
     Rcpp::stop("phis_sq must have length k.");
   
-  arma::cube Z(n_MC, p_index, k);
+  arma::cube Z(p_index, k, n_MC);
   Z.randn();
   
   arma::cube out(n_MC, p_index, k);
@@ -74,8 +74,12 @@ arma::cube sample_Lambda(
         s(j) / arma::sqrt(n + (1.0 / taus_sq(idx)) * inv_phis).t();
     }
     
-    out.slice(t) =
-      Lambda_hat.rows(subsample_index) + (Z.slice(t) % scale);
+    arma::mat draw =
+      Lambda_hat.rows(subsample_index - 1) + (Z.slice(t) % scale);
+    
+    for (arma::uword h = 0; h < k; ++h) {
+      out.slice(h).row(t) = draw.col(h).t();
+    }
   }
   
   return out;
@@ -85,7 +89,7 @@ arma::cube sample_Lambda(
 // [[Rcpp::export]]
 arma::mat compute_correction_lr(
     const arma::mat& Lambda_outer, const arma::vec& sigma_sq_hat, const arma::uvec& subsample_index
-  ) {
+) {
   
   const arma::uword p = Lambda_outer.n_rows;
   if (sigma_sq_hat.n_elem != p) Rcpp::stop("sigma_sq_hat must have length p.");
@@ -130,7 +134,7 @@ arma::mat compute_correction(
 ) {
   
   const arma::uword p = Lambda_outer.n_rows;
-
+  
   const arma::uword p_index = subsample_index.n_elem;
   arma::mat correction(p_index, p_index, arma::fill::zeros);
   
@@ -194,7 +198,7 @@ arma::mat compute_sds_clt_old(
 
 // [[Rcpp::export]]
 arma::mat compute_sds_clt_lr(const arma::mat& Lambda_outer,
-                          const arma::vec& Sigma_2s) {
+                             const arma::vec& Sigma_2s) {
   
   const arma::uword p = Lambda_outer.n_rows;
   if (Sigma_2s.n_elem != p) Rcpp::stop("Sigma_2s must have length p = nrow(Lambda).");
@@ -234,7 +238,7 @@ arma::mat compute_sds_clt_lr(const arma::mat& Lambda_outer,
 
 // [[Rcpp::export]]
 arma::mat compute_sds_clt(const arma::mat& Lambda_outer,
-                             const arma::vec& Sigma_2s) {
+                          const arma::vec& Sigma_2s) {
   
   const arma::uword p = Lambda_outer.n_rows;
   if (Sigma_2s.n_elem != p) Rcpp::stop("Sigma_2s must have length p = nrow(Lambda).");
@@ -275,7 +279,7 @@ arma::mat compute_sds_clt(const arma::mat& Lambda_outer,
 
 // [[Rcpp::export]]
 arma::mat compute_sds_clt_0(const arma::mat& Lambda_outer,
-                          const double& Sigma_2) {
+                            const double& Sigma_2) {
   
   const arma::uword p = Lambda_outer.n_rows;
   arma::mat sds(p, p, arma::fill::zeros);
@@ -313,8 +317,8 @@ arma::mat compute_sds_clt_0(const arma::mat& Lambda_outer,
 
 // [[Rcpp::export]]
 arma::mat compute_sds_bvm_lr(const arma::mat& Lambda_outer,
-                          const arma::vec& Sigma_2s,
-                          const double rho_sq = 1.0) {
+                             const arma::vec& Sigma_2s,
+                             const double rho_sq = 1.0) {
   
   const arma::uword p = Lambda_outer.n_rows;
   
