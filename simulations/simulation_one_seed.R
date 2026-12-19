@@ -12,12 +12,12 @@ source('simulations/helpers_simulations.R')
 #   simulations/<scenario folder>/seeds/<result name>_seed<seed>.csv
 # Use simulations/combine_seeds.R to merge them into the files simulations.R writes.
 
-sim_defaults <- list(scenario = "1", adapt_to_outcome = "F", sparse = "F", seed = "1")
+sim_defaults <- list(scenario = "1", adapt_to_outcome = "F", sparse = "F", seed = "1", methods = "all")
 sim_args <- sim_defaults
 for(a in commandArgs(trailingOnly = TRUE)){
   kv <- regmatches(a, regexec("^--([^=]+)=(.*)$", a))[[1]]
   if(length(kv) != 3 || !(kv[2] %in% names(sim_defaults))){
-    stop("Unknown argument '", a, "'. Use --scenario=, --adapt_to_outcome=, --sparse=, --seed=")
+    stop("Unknown argument '", a, "'. Use --scenario=, --adapt_to_outcome=, --sparse=, --seed=, --methods=")
   }
   sim_args[[kv[2]]] <- kv[3]
 }
@@ -29,8 +29,14 @@ if(is.na(scenario) || !(scenario %in% 1:4)) stop("--scenario must be 1, 2, 3 or 
 if(is.na(adapt_to_outcome)) stop("--adapt_to_outcome must be T or F")
 if(is.na(sparse)) stop("--sparse must be T or F")
 if(is.na(seed) || seed < 1) stop("--seed must be a positive integer")
+# --methods: "all" (default) or a list separated by "," or "+", e.g. glt,unalce
+all_methods <- c("fable", "bc", "eb", "rotate", "pca", "glt", "poet", "unalce", "mgsp")
+methods <- if(sim_args$methods == "all") all_methods else strsplit(sim_args$methods, "[,+]")[[1]]
+if(length(methods) == 0 || !all(methods %in% all_methods)){
+  stop("--methods must be 'all' or a list of: ", paste(all_methods, collapse = ", "))
+}
 print(paste0('scenario = ', scenario, ', adapt_to_outcome = ', adapt_to_outcome,
-             ', sparse = ', sparse, ', seed = ', seed))
+             ', sparse = ', sparse, ', seed = ', seed, ', methods = ', paste(methods, collapse = ',')))
 
 if(scenario == 1 | scenario == 2 ){
   k <- 10
@@ -59,8 +65,11 @@ if(sparse){
 
 subsample_index<- 1:100
 
-test_barigozzi_cho <- T; test_eigenbayes <- T; test_fable <- T; test_pca <- T;
-test_rotate <- T; test_mgsp <- T; test_glt <- T; test_poet <- T; test_unalce <- T
+test_fable <- "fable" %in% methods; test_barigozzi_cho <- "bc" %in% methods
+test_eigenbayes <- "eb" %in% methods; test_rotate <- "rotate" %in% methods
+test_pca <- "pca" %in% methods; test_glt <- "glt" %in% methods
+test_poet <- "poet" %in% methods; test_unalce <- "unalce" %in% methods
+test_mgsp <- "mgsp" %in% methods
 
 k_sqrt_p <- floor(sqrt(p))
 
@@ -111,6 +120,10 @@ if(test_fable){
                             fable_time[3], fable_est$estRank))
   k_jic <- fable_est$estRank
   rm(fable_est)
+} else if(test_barigozzi_cho || test_eigenbayes || test_rotate || test_pca || test_glt || test_poet){
+  # FABLE not selected: its point estimate is still computed, only to obtain
+  # k_jic (as above); no FABLE result is saved
+  k_jic <- FABLEPosteriorMean_2(data$Y)$estRank
 }
 
 if(test_barigozzi_cho){
@@ -182,6 +195,8 @@ if(test_rotate){
 }
 
 if(test_pca){
+  # the SVD of Y is computed in the EB block; compute it here if EB is not run
+  if(!test_eigenbayes) s_Y <- svd(data$Y)
   # true k
   ptm <- proc.time()
   pca_est <- spectral_est(data$Y, s_Y, k)

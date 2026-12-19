@@ -39,7 +39,9 @@ if [ ! -f simulations/simulation_one_seed.R ]; then
 fi
 
 # Load R on the cluster, e.g.:
-module load R/4.6.0
+if command -v module >/dev/null 2>&1; then
+  module load R/4.6.0
+fi
 
 # Use the cores Slurm gives the job for the BLAS / OpenMP threads
 export OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}
@@ -47,7 +49,9 @@ export OPENBLAS_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}
 export MKL_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}
 
 ARGS="--scenario=${SCENARIO} --adapt_to_outcome=${ADAPT} --sparse=${SPARSE}"
-echo "$(date) host=$(hostname) scenario=${SCENARIO} adapt_to_outcome=${ADAPT} sparse=${SPARSE} seed=${SEED}"
+# methods for the one-seed script: all (default) or e.g. METHODS=glt,unalce
+METHODS=${METHODS:-all}
+echo "$(date) host=$(hostname) scenario=${SCENARIO} adapt_to_outcome=${ADAPT} sparse=${SPARSE} seed=${SEED} methods=${METHODS:-all}"
 
 case "$SEED" in
   all)
@@ -57,7 +61,7 @@ case "$SEED" in
     Rscript simulations/combine_seeds.R ${ARGS} --n_sim=${N_SIM}
     ;;
   *)
-    Rscript simulations/simulation_one_seed.R ${ARGS} --seed=${SEED}
+    Rscript simulations/simulation_one_seed.R ${ARGS} --seed=${SEED} --methods=${METHODS}
     ;;
 esac
 
