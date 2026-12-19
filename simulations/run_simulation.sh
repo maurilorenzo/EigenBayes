@@ -39,7 +39,7 @@ if [ ! -f simulations/simulation_one_seed.R ]; then
 fi
 
 # Load R on the cluster, e.g.:
-# module load R
+module load R/4.6.0
 
 # Use the cores Slurm gives the job for the BLAS / OpenMP threads
 export OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}
