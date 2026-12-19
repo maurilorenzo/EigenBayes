@@ -31,7 +31,10 @@ eigenbayes_point_est <- function(
     (n * k * sigmas_sq) 
   Lambda_hat <- compute_point_estimate_Lambda_hat(V, D, n, taus_sq, phis_sq)
   Y_hat <- tcrossprod(M, Lambda_hat)
-  sigmas_sq_mean <- (v_0 *sigma_sq_0 + colSums((Y - Y_hat)^2)) / (n + v_0 -2)
+  #sigmas_sq_mean <- (v_0 *sigma_sq_0 + colSums((Y - Y_hat)^2)) / (n + v_0 -2)
+  penalized_rss <- colSums(Y * (Y - Y_hat))
+  sigmas_sq_mean <- (v_0 * sigma_sq_0 + penalized_rss) / (n + v_0 - 2)
+  
   eps <- 0.00001
   sigmas_sq_mean[sigmas_sq_mean<eps] <- eps
   return(list(Lambda_hat = Lambda_hat,

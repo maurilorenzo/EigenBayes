@@ -1,0 +1,60 @@
+# Merge the per-seed results of simulation_one_seed.R,
+#   simulations/<scenario folder>/seeds/<result name>_seed<seed>.csv
+# into one file per result, simulations/<scenario folder>/<result name>.csv,
+# in the same format simulations.R writes (one row per seed, row names = seed).
+#
+#   Rscript simulations/combine_seeds.R --scenario=3 --adapt_to_outcome=T --sparse=F --n_sim=50
+#
+# Any argument not given (e.g. when run locally) takes its default below.
+# Seeds whose file is missing are reported and left out.
+
+sim_defaults <- list(scenario = "1", adapt_to_outcome = "F", sparse = "F", n_sim = "50")
+sim_args <- sim_defaults
+for(a in commandArgs(trailingOnly = TRUE)){
+  kv <- regmatches(a, regexec("^--([^=]+)=(.*)$", a))[[1]]
+  if(length(kv) != 3 || !(kv[2] %in% names(sim_defaults))){
+    stop("Unknown argument '", a, "'. Use --scenario=, --adapt_to_outcome=, --sparse=, --n_sim=")
+  }
+  sim_args[[kv[2]]] <- kv[3]
+}
+scenario <- as.integer(sim_args$scenario)
+adapt_to_outcome <- as.logical(sim_args$adapt_to_outcome)
+sparse <- as.logical(sim_args$sparse)
+n_sim <- as.integer(sim_args$n_sim)
+if(is.na(scenario) || !(scenario %in% 1:4)) stop("--scenario must be 1, 2, 3 or 4")
+if(is.na(adapt_to_outcome)) stop("--adapt_to_outcome must be T or F")
+if(is.na(sparse)) stop("--sparse must be T or F")
+if(is.na(n_sim) || n_sim < 1) stop("--n_sim must be a positive integer")
+
+if(adapt_to_outcome){
+  scenario <- scenario + 4
+}
+if(sparse){
+  scenario <- scenario + 8
+}
+
+sc_dir <- file.path("simulations", scenario)
+seed_dir <- file.path(sc_dir, "seeds")
+if(!dir.exists(seed_dir)) stop("No per-seed results in ", seed_dir)
+
+seed_files <- list.files(seed_dir, pattern = "_seed[0-9]+\\.csv$")
+res_names <- sort(unique(sub("_seed[0-9]+\\.csv$", "", seed_files)))
+
+for(res_name in res_names){
+  rows <- list()
+  missing <- c()
+  for(seed in 1:n_sim){
+    f <- file.path(seed_dir, paste0(res_name, "_seed", seed, ".csv"))
+    if(file.exists(f)){
+      rows[[as.character(seed)]] <- read.csv(f, check.names = FALSE)
+    } else {
+      missing <- c(missing, seed)
+    }
+  }
+  if(length(rows) == 0) next
+  res <- do.call(rbind, rows)
+  rownames(res) <- names(rows)
+  write.csv(res, file.path(sc_dir, paste0(res_name, ".csv")))
+  print(paste0(res_name, ': ', nrow(res), ' of ', n_sim, ' seeds',
+               if(length(missing) > 0) paste0(' (missing: ', paste(missing, collapse = ', '), ')') else ''))
+}

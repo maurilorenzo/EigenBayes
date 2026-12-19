@@ -1,1 +1,5 @@
 simulations/simulations_supp.R
+
+# paper and supplement: never commit
+EigenBayes_main.pdf
+EigenBayes_supp.pdf

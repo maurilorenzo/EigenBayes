@@ -1,0 +1,263 @@
+source('simulations/helpers_simulations.R')
+
+# One replication (one seed) of simulations.R, so that the 50 replications can
+# run as 50 independent jobs. Replication `seed` here is identical to iteration
+# `sim = seed` of the loop in simulations.R (same set.seed(sim) and the same
+# sequence of calls).
+#
+#   Rscript simulations/simulation_one_seed.R --scenario=3 --adapt_to_outcome=T --sparse=F --seed=17
+#
+# Any argument not given (e.g. when run locally) takes its default below.
+# Each method's result is written as soon as that method finishes, to
+#   simulations/<scenario folder>/seeds/<result name>_seed<seed>.csv
+# Use simulations/combine_seeds.R to merge them into the files simulations.R writes.
+
+sim_defaults <- list(scenario = "1", adapt_to_outcome = "F", sparse = "F", seed = "1")
+sim_args <- sim_defaults
+for(a in commandArgs(trailingOnly = TRUE)){
+  kv <- regmatches(a, regexec("^--([^=]+)=(.*)$", a))[[1]]
+  if(length(kv) != 3 || !(kv[2] %in% names(sim_defaults))){
+    stop("Unknown argument '", a, "'. Use --scenario=, --adapt_to_outcome=, --sparse=, --seed=")
+  }
+  sim_args[[kv[2]]] <- kv[3]
+}
+scenario <- as.integer(sim_args$scenario)
+adapt_to_outcome <- as.logical(sim_args$adapt_to_outcome)
+sparse <- as.logical(sim_args$sparse)
+seed <- as.integer(sim_args$seed)
+if(is.na(scenario) || !(scenario %in% 1:4)) stop("--scenario must be 1, 2, 3 or 4")
+if(is.na(adapt_to_outcome)) stop("--adapt_to_outcome must be T or F")
+if(is.na(sparse)) stop("--sparse must be T or F")
+if(is.na(seed) || seed < 1) stop("--seed must be a positive integer")
+print(paste0('scenario = ', scenario, ', adapt_to_outcome = ', adapt_to_outcome,
+             ', sparse = ', sparse, ', seed = ', seed))
+
+if(scenario == 1 | scenario == 2 ){
+  k <- 10
+  p <- 1000
+  n <- 500
+  if(scenario == 2){
+    n <- 1000
+  }
+}
+
+if(scenario == 3 | scenario == 4 ){
+  k <- 10
+  p <- 5000
+  n <- 500
+  if(scenario == 4){
+    n <- 1000
+  }
+}
+
+if(adapt_to_outcome){
+  scenario <- scenario + 4
+}
+if(sparse){
+  scenario <- scenario + 8
+}
+
+subsample_index<- 1:100
+
+test_barigozzi_cho <- T; test_eigenbayes <- T; test_fable <- T; test_pca <- T;
+test_rotate <- T; test_mgsp <- T; test_glt <- T; test_poet <- T
+
+k_sqrt_p <- floor(sqrt(p))
+
+# same column names as in simulations.R
+names <- c('L_fr', 'L_fr_sub',  'C_fr', 'C_fr_sub', 'X_fr', 'X_fr_sub', 'ci_cov', 'ci_len', 'cr_cov', 'cr_len', 'time', 'k')
+
+seed_dir <- file.path("simulations", scenario, "seeds")
+dir.create(seed_dir, recursive = TRUE, showWarnings = FALSE)
+
+# write one result row (one method/variant, this seed)
+save_row <- function(res_name, row){
+  row <- as.data.frame(t(unname(row)))
+  names(row) <- names
+  write.csv(row, file.path(seed_dir, paste0(res_name, "_seed", seed, ".csv")), row.names = FALSE)
+}
+
+
+sim <- seed
+set.seed(sim)
+print(sim)
+data <- gen_factor_data(
+  n=n, p=p, psi_min=1, psi_max=5, r=k,
+  loading_scales=seq(0.15, 0.25, length.out = k),
+  adapt_to_outcome = adapt_to_outcome, sparse = sparse
+)
+
+
+idx_cvg=sample(1:p, 100)
+idx_fr=(floor(p * 2 / 3)+1):p
+if(sparse){
+  idx_fr = data$sparse_idx
+}
+
+
+Lambda_outer_0 <- tcrossprod(data$Lambda)
+Theta_0 <- Lambda_outer_0 + diag(data$Sigma)
+X <- data$F_mat %*% t(data$Lambda)
+
+k_bn <- estimate_r_bn(data$Y)
+k_ah <- estimate_r_ah(data$Y)
+k_over <- floor(sqrt(n))
+
+if(test_fable){
+  ptm <- proc.time()
+  fable_est <- FABLEPosteriorMean_2(data$Y)
+  fable_time <- proc.time() - ptm
+  save_row("fable_k_hat", c(compute_metrics_fable(fable_est, compute_coverage_=T, idx_cvg=idx_cvg, idx_fr=idx_fr),
+                            fable_time[3], fable_est$estRank))
+  k_jic <- fable_est$estRank
+  rm(fable_est)
+}
+
+if(test_barigozzi_cho){
+  # true k
+  ptm <- proc.time()
+  bc_est <- barigozzi_cho_est(data$Y, k)
+  bc_time <- proc.time() - ptm
+  save_row("bc_true_k", c(compute_metrics(bc_est, idx_cvg=idx_cvg, idx_fr=idx_fr), bc_time[3], k))
+  # k_hat jic
+  ptm <- proc.time()
+  bc_est <- barigozzi_cho_est(data$Y, k_jic)
+  bc_time <- proc.time() - ptm
+  save_row("bc_k_jic", c(compute_metrics(bc_est, idx_cvg=idx_cvg, idx_fr=idx_fr), bc_time[3], k_jic))
+  # k_hat jic + 10
+  ptm <- proc.time()
+  bc_est <- barigozzi_cho_est(data$Y, k_jic + 10)
+  bc_time <- proc.time() - ptm
+  save_row("bc_k_jic_over", c(compute_metrics(bc_est, idx_cvg=idx_cvg, idx_fr=idx_fr), bc_time[3], k_jic +10))
+  # k sqrt p
+  ptm <- proc.time()
+  bc_est <- barigozzi_cho_est(data$Y, k_sqrt_p)
+  bc_time <- proc.time() - ptm
+  save_row("bc_k_sqrt_p", c(compute_metrics(bc_est, idx_cvg=idx_cvg, idx_fr=idx_fr), bc_time[3], k_sqrt_p))
+}
+
+if(test_eigenbayes){
+  ptm <- proc.time()
+  s_Y <- svd(data$Y)
+  # true k
+  eb_est <- eigenbayes_point_est(data$Y, s_Y, k)
+  eb_time <- proc.time() - ptm
+  save_row("eb_true_k", c(compute_metrics(eb_est, compute_coverage_=T, idx_cvg=idx_cvg, idx_fr=idx_fr),
+                          eb_time[3], k))
+  # k_hat jic
+  eb_est <- eigenbayes_point_est(data$Y, s_Y, k_jic)
+  save_row("eb_k_jic", c(compute_metrics(eb_est, compute_coverage_=T, idx_cvg=idx_cvg, idx_fr=idx_fr),
+                         eb_time[3], k_jic))
+  # k_hat jic + 10
+  eb_est <- eigenbayes_point_est(data$Y, s_Y, k_jic+10)
+  save_row("eb_k_jic_over", c(compute_metrics(eb_est, compute_coverage_=T, idx_cvg=idx_cvg, idx_fr=idx_fr),
+                              eb_time[3], k_jic +10))
+  # k sqrt p
+  eb_est <- eigenbayes_point_est(data$Y, s_Y, k_sqrt_p)
+  save_row("eb_k_sqrt_p", c(compute_metrics(eb_est, compute_coverage_=T, idx_cvg=idx_cvg, idx_fr=idx_fr),
+                            eb_time[3], k_sqrt_p))
+}
+
+if(test_rotate){
+  # true k
+  ptm <- proc.time()
+  rot_est <- rotate_est(data$Y, k)
+  rotate_time <- proc.time() - ptm
+  save_row("rotate_true_k", c(compute_metrics(rot_est, idx_cvg=idx_cvg, idx_fr=idx_fr), rotate_time[3], k))
+  # k_hat jic
+  ptm <- proc.time()
+  rot_est <- rotate_est(data$Y, k_jic)
+  rot_time <- proc.time() - ptm
+  save_row("rotate_k_jic", c(compute_metrics(rot_est, idx_cvg=idx_cvg, idx_fr=idx_fr), rot_time[3], k_jic))
+  # k_hat jic + 10
+  ptm <- proc.time()
+  rot_est <- rotate_est(data$Y, k_jic + 10)
+  rot_time <- proc.time() - ptm
+  save_row("rotate_k_jic_over", c(compute_metrics(rot_est, idx_cvg=idx_cvg, idx_fr=idx_fr), rot_time[3], k_jic + 10))
+  # k sqrt p
+  ptm <- proc.time()
+  rot_est <- rotate_est(data$Y, k_sqrt_p)
+  rotate_time <- proc.time() - ptm
+  save_row("rotate_k_sqrt_p", c(compute_metrics(rot_est,idx_cvg=idx_cvg, idx_fr=idx_fr), rotate_time[3], k_sqrt_p))
+}
+
+if(test_pca){
+  # true k
+  ptm <- proc.time()
+  pca_est <- spectral_est(data$Y, s_Y, k)
+  pca_time <- proc.time() - ptm
+  save_row("pca_true_k", c(compute_metrics(pca_est, idx_cvg=idx_cvg, idx_fr=idx_fr), pca_time[3], k))
+  # k_hat jic
+  ptm <- proc.time()
+  pca_est <- spectral_est(data$Y, s_Y, k_jic)
+  pca_time <- proc.time() - ptm
+  save_row("pca_k_jic", c(compute_metrics(pca_est, idx_cvg=idx_cvg, idx_fr=idx_fr), pca_time[3], k_jic))
+  # k_hat jic + 10
+  ptm <- proc.time()
+  pca_est <- spectral_est(data$Y, s_Y, k_jic + 10)
+  pca_time <- proc.time() - ptm
+  save_row("pca_k_jic_over", c(compute_metrics(pca_est, idx_cvg=idx_cvg, idx_fr=idx_fr), pca_time[3], k_jic + 10))
+  # k sqrt p
+  ptm <- proc.time()
+  pca_est <- spectral_est(data$Y, s_Y, k_sqrt_p)
+  pca_time <- proc.time() - ptm
+  save_row("pca_k_sqrt_p", c(compute_metrics(pca_est, idx_cvg=idx_cvg, idx_fr=idx_fr), pca_time[3], k_sqrt_p))
+}
+
+if(test_mgsp){
+  ptm <- proc.time()
+  # 'covSamples' would store a p x p x 8000 array (64 GB at p = 1000), so the
+  # idx_cvg submatrix draws are rebuilt from 'factSamples' + 'sigSamples'
+  out_msgp = linearMGSP(X = data$Y, nrun = 10000, burn = 2000, output=c('covMean', 'factSamples', 'sigSamples', 'numFactors'), verbose=T)
+  msgp_time <- proc.time() - ptm
+  res_msgp<-compute_metrics_mgsp(out_msgp, data$Y, compute_coverage_=TRUE,idx_cvg=idx_cvg,idx_fr=idx_fr)
+  # k column: posterior mean number of factors (as for GLT)
+  save_row("mgsp_k_def", c(res_msgp, msgp_time[3], mean(out_msgp$numFacts)))
+  rm(out_msgp); gc()
+}
+
+if(test_glt){
+  # Hmax = ncol(Y) (paper's bound), package-default MCMC length
+  ptm <- proc.time()
+  glt_fit <- tryCatch(glt_est(data$Y), error = function(e) e)
+  glt_time <- proc.time() - ptm
+  if(inherits(glt_fit, "error")){
+    # e.g. summary() stops when no draw passes the admissibility filter
+    print(paste0('GLT failed in replication ', sim, ': ', conditionMessage(glt_fit)))
+    save_row("glt_k_def", c(rep(NA_real_, 10), glt_time[3], NA_real_))
+  } else {
+    save_row("glt_k_def", c(compute_metrics_glt(glt_fit, compute_coverage_=T, idx_cvg=idx_cvg, idx_fr=idx_fr),
+                            glt_time[3], glt_fit$H_hat))
+  }
+  rm(glt_fit)
+}
+
+if(test_poet){
+  # C = 0.5 (paper), K as for the other methods; out-of-memory fits give NA metrics
+  # true k
+  ptm <- proc.time()
+  poet_fit <- poet_est(data$Y, k)
+  poet_time <- proc.time() - ptm
+  save_row("poet_true_k", c(compute_metrics_poet(poet_fit, idx_fr=idx_fr), poet_time[3], k))
+  rm(poet_fit); gc()
+  # k_hat jic
+  ptm <- proc.time()
+  poet_fit <- poet_est(data$Y, k_jic)
+  poet_time <- proc.time() - ptm
+  save_row("poet_k_jic", c(compute_metrics_poet(poet_fit, idx_fr=idx_fr), poet_time[3], k_jic))
+  rm(poet_fit); gc()
+  # k_hat jic + 10
+  ptm <- proc.time()
+  poet_fit <- poet_est(data$Y, k_jic + 10)
+  poet_time <- proc.time() - ptm
+  save_row("poet_k_jic_over", c(compute_metrics_poet(poet_fit, idx_fr=idx_fr), poet_time[3], k_jic + 10))
+  rm(poet_fit); gc()
+  # k sqrt p
+  ptm <- proc.time()
+  poet_fit <- poet_est(data$Y, k_sqrt_p)
+  poet_time <- proc.time() - ptm
+  save_row("poet_k_sqrt_p", c(compute_metrics_poet(poet_fit, idx_fr=idx_fr), poet_time[3], k_sqrt_p))
+  rm(poet_fit); gc()
+}
+
+print(paste0('seed ', seed, ' done'))

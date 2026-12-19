@@ -1,7 +1,26 @@
 source('simulations/helpers_simulations.R')
 
 n_sim <- 50
-scenario <- 1
+
+# Settings from the command line, e.g. from a Slurm job:
+#   Rscript simulations/simulations.R --scenario=3 --adapt_to_outcome=T --sparse=F
+# Any argument not given (e.g. when run locally) takes its default below.
+sim_defaults <- list(scenario = "1", adapt_to_outcome = "F", sparse = "F")
+sim_args <- sim_defaults
+for(a in commandArgs(trailingOnly = TRUE)){
+  kv <- regmatches(a, regexec("^--([^=]+)=(.*)$", a))[[1]]
+  if(length(kv) != 3 || !(kv[2] %in% names(sim_defaults))){
+    stop("Unknown argument '", a, "'. Use --scenario=, --adapt_to_outcome=, --sparse=")
+  }
+  sim_args[[kv[2]]] <- kv[3]
+}
+scenario <- as.integer(sim_args$scenario)
+adapt_to_outcome <- as.logical(sim_args$adapt_to_outcome)
+sparse <- as.logical(sim_args$sparse)
+if(is.na(scenario) || !(scenario %in% 1:4)) stop("--scenario must be 1, 2, 3 or 4")
+if(is.na(adapt_to_outcome)) stop("--adapt_to_outcome must be T or F")
+if(is.na(sparse)) stop("--sparse must be T or F")
+print(paste0('scenario = ', scenario, ', adapt_to_outcome = ', adapt_to_outcome, ', sparse = ', sparse))
 
 if(scenario == 1 | scenario == 2 ){
   k <- 10
@@ -20,7 +39,6 @@ if(scenario == 3 | scenario == 4 ){
     n <- 1000
   }
 }
-adapt_to_outcome <- F; sparse <- F
 
 if(adapt_to_outcome){
   scenario <- scenario + 4
@@ -59,8 +77,15 @@ fable_k_sqrt_p <- data.frame()
 
 mgsp_k_def <- data.frame()
 
+glt_k_def <- data.frame()
+
+poet_true_k <- data.frame()
+poet_k_jic <- data.frame()
+poet_k_jic_over <- data.frame()
+poet_k_sqrt_p <- data.frame()
+
 test_barigozzi_cho <- T; test_eigenbayes <- T; test_fable <- T; test_pca <- T;
-test_rotate <- T; test_mgsp <- T
+test_rotate <- T; test_mgsp <- T; test_glt <- T; test_poet <- T
 
 
 
@@ -210,12 +235,60 @@ for(sim in 1:n_sim){
   
   if(test_mgsp){
     ptm <- proc.time() 
-    out_msgp = linearMGSP(X = data$Y, nrun = 10000, burn = 2000, output=c('covMean', 'covSamples', 'numFactors'), verbose=T)
+    # 'covSamples' would store a p x p x 8000 array (64 GB at p = 1000), so the
+    # idx_cvg submatrix draws are rebuilt from 'factSamples' + 'sigSamples'
+    out_msgp = linearMGSP(X = data$Y, nrun = 10000, burn = 2000, output=c('covMean', 'factSamples', 'sigSamples', 'numFactors'), verbose=T)
     msgp_time <- proc.time() - ptm
-    res_msgp<-compute_metrics_mgsp(out_msgp,compute_coverage_=TRUE,idx_cvg=idx_cvg,idx_fr=idx_fr)
-    mgsp_k_def <- rbind(mgsp_k_def, res_msgp)
+    res_msgp<-compute_metrics_mgsp(out_msgp, data$Y, compute_coverage_=TRUE,idx_cvg=idx_cvg,idx_fr=idx_fr)
+    # k column: posterior mean number of factors (as for GLT)
+    mgsp_k_def <- rbind(mgsp_k_def, c(res_msgp, msgp_time[3], mean(out_msgp$numFacts)))
+    rm(out_msgp); gc()
   }
-  
+
+  if(test_glt){
+    # Hmax = ncol(Y) (paper's bound), package-default MCMC length
+    ptm <- proc.time()
+    glt_fit <- tryCatch(glt_est(data$Y), error = function(e) e)
+    glt_time <- proc.time() - ptm
+    if(inherits(glt_fit, "error")){
+      # e.g. summary() stops when no draw passes the admissibility filter
+      print(paste0('GLT failed in replication ', sim, ': ', conditionMessage(glt_fit)))
+      glt_k_def <- rbind(glt_k_def, c(rep(NA_real_, 10), glt_time[3], NA_real_))
+    } else {
+      glt_k_def <- rbind(glt_k_def, c(compute_metrics_glt(glt_fit, compute_coverage_=T, idx_cvg=idx_cvg, idx_fr=idx_fr),
+                                      glt_time[3], glt_fit$H_hat))
+    }
+    rm(glt_fit)
+  }
+
+  if(test_poet){
+    # C = 0.5 (paper), K as for the other methods; out-of-memory fits give NA metrics
+    # true k
+    ptm <- proc.time()
+    poet_fit <- poet_est(data$Y, k)
+    poet_time <- proc.time() - ptm
+    poet_true_k <- rbind(poet_true_k, c(compute_metrics_poet(poet_fit, idx_fr=idx_fr), poet_time[3], k))
+    rm(poet_fit); gc()
+    # k_hat jic
+    ptm <- proc.time()
+    poet_fit <- poet_est(data$Y, k_jic)
+    poet_time <- proc.time() - ptm
+    poet_k_jic <- rbind(poet_k_jic, c(compute_metrics_poet(poet_fit, idx_fr=idx_fr), poet_time[3], k_jic))
+    rm(poet_fit); gc()
+    # k_hat jic + 10
+    ptm <- proc.time()
+    poet_fit <- poet_est(data$Y, k_jic + 10)
+    poet_time <- proc.time() - ptm
+    poet_k_jic_over <- rbind(poet_k_jic_over, c(compute_metrics_poet(poet_fit, idx_fr=idx_fr), poet_time[3], k_jic + 10))
+    rm(poet_fit); gc()
+    # k sqrt p
+    ptm <- proc.time()
+    poet_fit <- poet_est(data$Y, k_sqrt_p)
+    poet_time <- proc.time() - ptm
+    poet_k_sqrt_p <- rbind(poet_k_sqrt_p, c(compute_metrics_poet(poet_fit, idx_fr=idx_fr), poet_time[3], k_sqrt_p))
+    rm(poet_fit); gc()
+  }
+
 }
 
 
@@ -225,32 +298,20 @@ names <- c('L_fr', 'L_fr_sub',  'C_fr', 'C_fr_sub', 'X_fr', 'X_fr_sub', 'ci_cov'
 
 
 names(bc_true_k) <- names
-names(bc_k_bn)<- names
-names(bc_k_ah)<- names
 names(bc_k_jic)<- names
 names(bc_k_jic_over)<- names
-names(bc_k_over) <- names
 
 names(eb_true_k) <- names
-names(eb_k_bn) <- names
-names(eb_k_ah) <- names
 names(eb_k_jic)<- names
 names(eb_k_jic_over)<- names
-names(eb_k_over)<- names
 
 names(rotate_true_k) <- names
-names(rotate_k_bn) <- names
-names(rotate_k_ah) <- names
 names(rotate_k_jic)<- names
 names(rotate_k_jic_over)<- names
-names(rotate_k_over) <- names
 
 names(pca_true_k) <- names
-names(pca_k_bn) <- names
-names(pca_k_ah) <- names
 names(pca_k_jic)<- names
 names(pca_k_jic_over)<- names
-names(pca_k_over) <- names
 
 names(bc_k_sqrt_p)<- names
 names(eb_k_sqrt_p)<- names
@@ -259,10 +320,14 @@ names(pca_k_sqrt_p)<- names
 
 names(mgsp_k_def) <- names
 
+names(glt_k_def) <- names
+
+names(poet_true_k) <- names
+names(poet_k_jic) <- names
+names(poet_k_jic_over) <- names
+names(poet_k_sqrt_p) <- names
+
 names(fable_k_hat) <- names
-names(fable_true_k) <- names
-names(fable_k_jic_over) <- names
-names(fable_k_sqrt_p) <- names
 
 
 
@@ -271,22 +336,18 @@ dir.create(file.path("simulations", scenario), recursive = TRUE, showWarnings = 
 write.csv(bc_true_k, file.path("simulations", scenario, "bc_true_k.csv"))
 write.csv(bc_k_jic, file.path("simulations", scenario, "bc_k_jic.csv"))
 write.csv(bc_k_jic_over, file.path("simulations", scenario, "bc_k_jic_over.csv"))
-write.csv(bc_k_over, file.path("simulations", scenario, "bc_k_over.csv"))
 
 write.csv(eb_true_k, file.path("simulations", scenario, "eb_true_k.csv"))
 write.csv(eb_k_jic, file.path("simulations", scenario, "eb_k_jic.csv"))
 write.csv(eb_k_jic_over, file.path("simulations", scenario, "eb_k_jic_over.csv"))
-write.csv(eb_k_over, file.path("simulations", scenario, "eb_k_over.csv"))
 
 write.csv(rotate_true_k, file.path("simulations", scenario, "rotate_true_k.csv"))
 write.csv(rotate_k_jic, file.path("simulations", scenario, "rotate_k_jic.csv"))
 write.csv(rotate_k_jic_over, file.path("simulations", scenario, "rotate_k_jic_over.csv"))
-write.csv(rotate_k_over, file.path("simulations", scenario, "rotate_k_over.csv"))
 
 write.csv(pca_true_k, file.path("simulations", scenario, "pca_true_k.csv"))
 write.csv(pca_k_jic, file.path("simulations", scenario, "pca_k_jic.csv"))
 write.csv(pca_k_jic_over, file.path("simulations", scenario, "pca_k_jic_over.csv"))
-write.csv(pca_k_over, file.path("simulations", scenario, "pca_k_over.csv"))
 
 write.csv(bc_k_sqrt_p, file.path("simulations", scenario, "bc_k_sqrt_p.csv"))
 write.csv(eb_k_sqrt_p, file.path("simulations", scenario, "eb_k_sqrt_p.csv"))
@@ -294,6 +355,15 @@ write.csv(rotate_k_sqrt_p, file.path("simulations", scenario, "rotate_k_sqrt_p.c
 write.csv(pca_k_sqrt_p, file.path("simulations", scenario, "pca_k_sqrt_p.csv"))
 
 write.csv(fable_k_hat, file.path("simulations", scenario, "fable_k_hat.csv"))
+
+write.csv(mgsp_k_def, file.path("simulations", scenario, "mgsp_k_def.csv"))
+
+write.csv(glt_k_def, file.path("simulations", scenario, "glt_k_def.csv"))
+
+write.csv(poet_true_k, file.path("simulations", scenario, "poet_true_k.csv"))
+write.csv(poet_k_jic, file.path("simulations", scenario, "poet_k_jic.csv"))
+write.csv(poet_k_jic_over, file.path("simulations", scenario, "poet_k_jic_over.csv"))
+write.csv(poet_k_sqrt_p, file.path("simulations", scenario, "poet_k_sqrt_p.csv"))
 
 
 
@@ -304,7 +374,8 @@ label_keep <- c(
   "BC (k)", "BC (JIC)",  "BC (JIC+10)", "BC (sqrt(p))",
   "PCA (k)","PCA (JIC)", "PCA (JIC+10)", "PCA (sqrt(p))",
   "ROTATE (k)","ROTATE (JIC)", "ROTATE (JIC+10)", "ROTATE (sqrt(p))",
-  "FABLE", "MGSP"
+  "POET (k)","POET (JIC)", "POET (JIC+10)", "POET (sqrt(p))",
+  "FABLE", "MGSP", "GLT"
 )
 
 
@@ -312,7 +383,7 @@ csv_files <- list.files(sc_dir, pattern = "\\.csv$", full.names = TRUE)
 plot_dat <- do.call(rbind, lapply(csv_files, read_one_res))
 plot_dat <- subset(plot_dat, label %in% label_keep)
 unique(plot_dat$Method)
-plot_dat$Method <- factor(plot_dat$Method, levels = c("EB", "BC", "PCA", "ROTATE", "FABLE", "MGSP"))
+plot_dat$Method <- factor(plot_dat$Method, levels = c("EB", "BC", "PCA", "ROTATE", "POET", "FABLE", "MGSP", "GLT"))
 plot_dat$label  <- factor(plot_dat$label, levels = label_keep[label_keep %in% unique(plot_dat$label)])
 unique(plot_dat$Method)
 
@@ -340,9 +411,15 @@ p1 <- ggplot(plot_dat, aes(x = label, y = value, fill = Method)) +
     "PCA (JIC)" = "PCA (JIC)",
     "PCA (JIC+10)" = "PCA (JIC+10)",
     "PCA (sqrt(p))" = expression(PCA~"("~sqrt(p)~")"),
-    
+
+    "POET (k)" = "POET (k)",
+    "POET (JIC)" = "POET (JIC)",
+    "POET (JIC+10)" = "POET (JIC+10)",
+    "POET (sqrt(p))" = expression(POET~"("~sqrt(p)~")"),
+
     "FABLE" = "FABLE",
-    "MGSP"  = "MGSP"
+    "MGSP"  = "MGSP",
+    "GLT"   = "GLT"
   )) +
   theme(
     axis.title.x = element_text(size = 34, margin = margin(t = 18)),
@@ -379,4 +456,7 @@ print('eb')
 print(colMeans(eb_k_sqrt_p[, c("ci_cov", "ci_len", "cr_cov", "cr_len")], na.rm = TRUE))
 print('eb')
 print(colMeans(mgsp_k_def[, c("ci_cov", "ci_len", "cr_cov", "cr_len")], na.rm = TRUE))
+glt_k_def <- read.csv(file.path("simulations", scenario, "glt_k_def.csv"))
+print('glt')
+print(colMeans(glt_k_def[, c("ci_cov", "ci_len", "cr_cov", "cr_len")], na.rm = TRUE))
 

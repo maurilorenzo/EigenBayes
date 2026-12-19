@@ -13,6 +13,8 @@ library(MASS)
 library(matrixStats)
 library(readxl)
 library(truncnorm)
+library(glt)
+library(POET)
 
 source('eigenbayes_functions.R')
 
@@ -338,6 +340,164 @@ spectral_est <- function(Y, s_Y, k){
 }
 
 
+# POET: Fan, Liao & Mincheva (2013), authors' R package POET (CRAN), used as is.
+# POET() expects variables in rows (p x n). C = 0.5 is the constant suggested
+# and used for the simulations in the paper; matrix = 'vad' thresholds the
+# residual covariance with the entry-adaptive threshold C * sqrt(theta_ij) * omega_T;
+# thres is left at the package default ('soft').
+# The package allocates a p x p x n array, which exceeds R's vector memory
+# limit for large p: in that case the fit is reported as out of memory.
+poet_est <- function(Y, k){
+  fit <- tryCatch(
+    POET::POET(t(Y), K = k, C = 0.5, thres = 'soft', matrix = 'vad'),
+    error = function(e){
+      msg <- conditionMessage(e)
+      if(grepl("vector memory limit|cannot allocate vector", msg)){
+        return(list(out_of_memory = TRUE, message = msg))
+      }
+      stop(e)
+    }
+  )
+  if(isTRUE(fit$out_of_memory)){
+    print(paste0('POET (K = ', k, ') ran out of memory: ', fit$message))
+    return(fit)
+  }
+  fit$out_of_memory <- FALSE
+  # low-rank component: loadings %*% t(loadings) (= SigmaY - SigmaU)
+  fit$Lambda_outer_hat <- tcrossprod(fit$loadings)
+  # estimated low-rank signal, n x p (POET de-means the data internally)
+  fit$Y_hat <- t(fit$factors) %*% t(fit$loadings)
+  return(fit)
+}
+
+compute_metrics_poet <- function(fit, idx_fr=1:100){
+  res <- rep(NA_real_, 10)
+  if(fit$out_of_memory){
+    return(res)
+  }
+  res[1] <- fro_rel_err(fit$Lambda_outer_hat, Lambda_outer_0)
+  res[2] <- fro_rel_err(fit$Lambda_outer_hat[idx_fr, idx_fr], Lambda_outer_0[idx_fr, idx_fr])
+  res[3] <- fro_rel_err(fit$SigmaY, Theta_0)
+  res[4] <- fro_rel_err(fit$SigmaY[idx_fr, idx_fr], Theta_0[idx_fr, idx_fr])
+  res[5] <- fro_rel_err(fit$Y_hat, X)
+  res[6] <- fro_rel_err(fit$Y_hat[, idx_fr], X[, idx_fr])
+  # res[7:10]: POET provides no interval estimates
+  return(res)
+}
+
+
+# GLT: Canale & Fruhwirth-Schnatter (2026), R package glt (CRAN).
+# Hmax = ncol(Y): the paper bounds the number of factors only by the number of
+# variables m; ncol(Y) is also the package default. MCMC settings are the
+# package defaults (niter = 5000, nburn = 2500, thin = 1).
+# Point estimates come from the package's own summary(), which averages over
+# the draws that pass the package's counting-rule admissibility filter.
+glt_est <- function(Y){
+  fit <- glt::gltfa(Y, Hmax = ncol(Y), control = list(store_draws = TRUE),
+                    verbose = FALSE)
+  fit_summary <- summary(fit)
+  fit$admissible <- glt:::admissible_draws(fit$draws$Delta)
+  stopifnot(sum(fit$admissible) == fit_summary$n_admissible)
+  # posterior mean of Lambda Lambda' + Sigma over admissible draws
+  fit$Theta_hat <- unclass(fit_summary$Omega)
+  # posterior mean of sigma^2 over the same admissible draws
+  fit$sigmas_sq_hat <- fit_summary$sigma2
+  # posterior mean of Lambda Lambda' over the same draws:
+  # mean(Lambda_s Lambda_s' + diag(sigma2_s)) - diag(mean(sigma2_s))
+  fit$Lambda_outer_hat <- fit$Theta_hat - diag(fit$sigmas_sq_hat)
+  # posterior mean number of factors over admissible draws (from summary())
+  fit$H_hat <- fit_summary$H
+  return(fit)
+}
+
+compute_metrics_glt <- function(fit, compute_coverage_=F, idx_cvg=1:100, idx_fr=1:100){
+  res <- rep(NA_real_, 10)
+  res[1] <- fro_rel_err(fit$Lambda_outer_hat, Lambda_outer_0)
+  res[2] <- fro_rel_err(fit$Lambda_outer_hat[idx_fr, idx_fr], Lambda_outer_0[idx_fr, idx_fr])
+  res[3] <- fro_rel_err(fit$Theta_hat, Theta_0)
+  res[4] <- fro_rel_err(fit$Theta_hat[idx_fr, idx_fr], Theta_0[idx_fr, idx_fr])
+  # res[5], res[6] (low-rank signal) are not computed, as for FABLE
+  # res[7], res[8]: no frequentist confidence intervals for GLT
+  if(compute_coverage_){
+    # Posterior draws of the idx_cvg x idx_cvg submatrix of
+    # Theta = Lambda Lambda' + Sigma, over every admissible saved draw
+    # (the same draws used by summary() for the point estimate).
+    keep <- which(fit$admissible)
+    q <- length(idx_cvg)
+    theta_sub_draws <- array(NA_real_, dim = c(q, q, length(keep)))
+    for(i in seq_along(keep)){
+      s <- keep[i]
+      Lambda_sub <- fit$draws$Lambda[[s]][idx_cvg, , drop = FALSE]
+      theta_sub_draws[, , i] <- tcrossprod(Lambda_sub) +
+        diag(fit$draws$sigma2[s, idx_cvg], nrow = q)
+    }
+    # equal-tailed 95% credible intervals, entrywise posterior quantiles
+    glt_cis <- list()
+    glt_cis$credible_intervals <- array(NA, dim = c(2, q, q))
+    glt_cis$credible_intervals[1, , ] <- apply(theta_sub_draws, c(1, 2), quantile, probs = 0.025)
+    glt_cis$credible_intervals[2, , ] <- apply(theta_sub_draws, c(1, 2), quantile, probs = 0.975)
+    glt_cov <- compute_coverage(Theta_0[idx_cvg, idx_cvg], glt_cis, confidence_intervals = F,
+                                subsample_index = 1:q)
+    res[9] <- mean(glt_cov$coverage_credible_intervals)
+    res[10] <- mean(glt_cov$length_credible_intervals)
+  }
+  return(res)
+}
+
+
+# MGSP: infinitefactor::linearMGSP (Bhattacharya & Dunson 2011).
+# linearMGSP standardizes Y internally and stores
+#   covMean     = mean_s (lambda_s lambda_s' + diag(1/ps_s)) * scaleMat,
+#   lambdaSamps = list of standardized-scale loadings lambda_s (p x k_s),
+#   sigmaSamps  = p x S matrix of standardized-scale residual variances 1/ps_s,
+# with scaleMat = sqrt(VY %*% t(VY)), VY = apply(Y, 2, var).
+# Requires output = c('covMean', 'factSamples', 'sigSamples', ...).
+compute_metrics_mgsp <- function(out_mgsp, Y, compute_coverage_=FALSE,
+                                 idx_cvg=1:100, idx_fr=1:100){
+  res <- rep(NA_real_, 10)
+  VY <- apply(Y, 2, var)
+  scale_diag <- sqrt(VY * VY)  # diag(scaleMat), as in linearMGSP
+
+  # posterior mean of Lambda Lambda' + Sigma (original scale)
+  Theta_hat <- out_mgsp$covMean
+  # posterior mean of sigma^2 (original scale), over the same draws
+  sigmas_sq_hat <- rowMeans(out_mgsp$sigmaSamps) * scale_diag
+  # posterior mean of Lambda Lambda' = mean(Theta_s) - diag(mean(sigma2_s))
+  Lambda_outer_hat <- Theta_hat - diag(sigmas_sq_hat)
+
+  res[1] <- fro_rel_err(Lambda_outer_hat, Lambda_outer_0)
+  res[2] <- fro_rel_err(Lambda_outer_hat[idx_fr, idx_fr], Lambda_outer_0[idx_fr, idx_fr])
+  res[3] <- fro_rel_err(Theta_hat, Theta_0)
+  res[4] <- fro_rel_err(Theta_hat[idx_fr, idx_fr], Theta_0[idx_fr, idx_fr])
+  # res[5], res[6] (low-rank signal) are not computed, as for FABLE and GLT
+  # res[7], res[8]: no frequentist confidence intervals for MGSP
+
+  if(compute_coverage_){
+    # Posterior draws of the idx_cvg x idx_cvg submatrix of Theta, over every
+    # saved draw, built exactly as linearMGSP builds Omega
+    n_draws <- length(out_mgsp$lambdaSamps)
+    q <- length(idx_cvg)
+    scale_sub <- sqrt(VY[idx_cvg] %*% t(VY[idx_cvg]))
+    theta_sub_draws <- array(NA_real_, dim = c(q, q, n_draws))
+    for(s in 1:n_draws){
+      lambda_sub <- out_mgsp$lambdaSamps[[s]][idx_cvg, , drop = FALSE]
+      theta_sub_draws[, , s] <- (tcrossprod(lambda_sub) +
+                                   diag(out_mgsp$sigmaSamps[idx_cvg, s], nrow = q)) * scale_sub
+    }
+    # equal-tailed 95% credible intervals, entrywise posterior quantiles
+    mgsp_cis <- list()
+    mgsp_cis$credible_intervals <- array(NA, dim = c(2, q, q))
+    mgsp_cis$credible_intervals[1, , ] <- apply(theta_sub_draws, c(1, 2), quantile, probs = 0.025)
+    mgsp_cis$credible_intervals[2, , ] <- apply(theta_sub_draws, c(1, 2), quantile, probs = 0.975)
+    mgsp_cov <- compute_coverage(Theta_0[idx_cvg, idx_cvg], mgsp_cis, confidence_intervals = F,
+                                 subsample_index = 1:q)
+    res[9] <- mean(mgsp_cov$coverage_credible_intervals)
+    res[10] <- mean(mgsp_cov$length_credible_intervals)
+  }
+  return(res)
+}
+
+
 read_one_res <- function(path){
   tmp <- read.csv(path, check.names = FALSE)
   vals <- tmp$C_fr
@@ -357,6 +517,10 @@ read_one_res <- function(path){
     "FABLE"
   } else if(grepl("^mgsp_", file)) {
     "MGSP"
+  } else if(grepl("^glt_", file)) {
+    "GLT"
+  } else if(grepl("^poet_", file)) {
+    "POET"
   }
   
   variant <- sub("^[^_]+_", "", file)
@@ -371,7 +535,7 @@ read_one_res <- function(path){
     variant
   )
   
-  label <- if(method %in% c("FABLE","MGSP")) method else paste0(method," (",variant_lab,")")  
+  label <- if(method %in% c("FABLE","MGSP","GLT")) method else paste0(method," (",variant_lab,")")  
   data.frame(
     value = vals,
     Method = method,
