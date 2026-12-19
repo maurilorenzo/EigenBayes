@@ -43,6 +43,17 @@ if command -v module >/dev/null 2>&1; then
   module load R/4.6.0
 fi
 
+# Cap the job's memory at 90% of what Slurm allocated, so that an allocation
+# beyond it fails inside R ("cannot allocate vector of size ...") and is
+# handled by the R code (POET is then recorded as out of memory), instead of
+# Slurm killing the whole job.
+if [ -n "${SLURM_MEM_PER_NODE:-}" ]; then
+  ulimit -v $(( SLURM_MEM_PER_NODE * 1024 * 9 / 10 ))
+elif [ -n "${SLURM_MEM_PER_CPU:-}" ]; then
+  ulimit -v $(( SLURM_MEM_PER_CPU * ${SLURM_CPUS_PER_TASK:-1} * 1024 * 9 / 10 ))
+fi
+echo "memory limit (ulimit -v, KB): $(ulimit -v)"
+
 # Use the cores Slurm gives the job for the BLAS / OpenMP threads
 export OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}
 export OPENBLAS_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}

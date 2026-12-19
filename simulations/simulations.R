@@ -239,7 +239,7 @@ for(sim in 1:n_sim){
   }
   
   if(test_glt){
-    # Hmax = k, k_jic, k_jic + 10, sqrt(p), package-default MCMC length.
+    # Hmax = k, k_jic, k_jic + 10, sqrt(p); MCMC length as in the authors' simulations (10,000 iterations, 6,000 burn-in).
     # Returns the result row; failed fits (e.g. summary() stops when no draw
     # passes the admissibility filter) give NA metrics.
     # k column: posterior mean number of factors.
@@ -265,6 +265,35 @@ for(sim in 1:n_sim){
     # k sqrt p
     glt_k_sqrt_p <- rbind(glt_k_sqrt_p, run_glt(k_sqrt_p))
     gc()
+  }
+
+  if(test_unalce){
+    # grid, precision and MC selection as in competitors/unalce_paper.R
+    # k column: rank of the selected fit
+    ptm <- proc.time()
+    unalce_fit_res <- tryCatch(unalce_est(data$Y), error = function(e) e)
+    unalce_time <- proc.time() - ptm
+    if(inherits(unalce_fit_res, "error")){
+      print(paste0('UNALCE failed in replication ', sim, ': ', conditionMessage(unalce_fit_res)))
+      unalce_k_def <- rbind(unalce_k_def, c(rep(NA_real_, 10), unalce_time[3], NA_real_))
+    } else {
+      print(unalce_fit_res$grid)
+      unalce_k_def <- rbind(unalce_k_def, c(compute_metrics_unalce(unalce_fit_res, idx_fr=idx_fr),
+                                         unalce_time[3], unalce_fit_res$rank))
+    }
+    rm(unalce_fit_res); gc()
+  }
+
+  if(test_mgsp){
+    ptm <- proc.time() 
+    # 'covSamples' would store a p x p x 4000 array (32 GB at p = 1000), so the
+    # idx_cvg submatrix draws are rebuilt from 'factSamples' + 'sigSamples'
+    out_msgp = linearMGSP(X = data$Y, nrun = 10000, burn = 6000, output=c('covMean', 'factSamples', 'sigSamples', 'numFactors'), verbose=T)
+    msgp_time <- proc.time() - ptm
+    res_msgp<-compute_metrics_mgsp(out_msgp, data$Y, compute_coverage_=TRUE,idx_cvg=idx_cvg,idx_fr=idx_fr)
+    # k column: posterior mean number of factors (as for GLT)
+    mgsp_k_def <- rbind(mgsp_k_def, c(res_msgp, msgp_time[3], mean(out_msgp$numFacts)))
+    rm(out_msgp); gc()
   }
 
   if(test_poet){
@@ -293,36 +322,6 @@ for(sim in 1:n_sim){
     poet_time <- proc.time() - ptm
     poet_k_sqrt_p <- rbind(poet_k_sqrt_p, c(compute_metrics_poet(poet_fit, idx_fr=idx_fr), poet_time[3], k_sqrt_p))
     rm(poet_fit); gc()
-  }
-
-
-  if(test_unalce){
-    # grid, precision and MC selection as in competitors/unalce_paper.R
-    # k column: rank of the selected fit
-    ptm <- proc.time()
-    unalce_fit_res <- tryCatch(unalce_est(data$Y), error = function(e) e)
-    unalce_time <- proc.time() - ptm
-    if(inherits(unalce_fit_res, "error")){
-      print(paste0('UNALCE failed in replication ', sim, ': ', conditionMessage(unalce_fit_res)))
-      unalce_k_def <- rbind(unalce_k_def, c(rep(NA_real_, 10), unalce_time[3], NA_real_))
-    } else {
-      print(unalce_fit_res$grid)
-      unalce_k_def <- rbind(unalce_k_def, c(compute_metrics_unalce(unalce_fit_res, idx_fr=idx_fr),
-                                         unalce_time[3], unalce_fit_res$rank))
-    }
-    rm(unalce_fit_res); gc()
-  }
-
-  if(test_mgsp){
-    ptm <- proc.time() 
-    # 'covSamples' would store a p x p x 8000 array (64 GB at p = 1000), so the
-    # idx_cvg submatrix draws are rebuilt from 'factSamples' + 'sigSamples'
-    out_msgp = linearMGSP(X = data$Y, nrun = 10000, burn = 2000, output=c('covMean', 'factSamples', 'sigSamples', 'numFactors'), verbose=T)
-    msgp_time <- proc.time() - ptm
-    res_msgp<-compute_metrics_mgsp(out_msgp, data$Y, compute_coverage_=TRUE,idx_cvg=idx_cvg,idx_fr=idx_fr)
-    # k column: posterior mean number of factors (as for GLT)
-    mgsp_k_def <- rbind(mgsp_k_def, c(res_msgp, msgp_time[3], mean(out_msgp$numFacts)))
-    rm(out_msgp); gc()
   }
 }
 

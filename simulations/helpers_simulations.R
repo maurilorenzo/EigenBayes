@@ -390,11 +390,13 @@ compute_metrics_poet <- function(fit, idx_fr=1:100){
 # GLT: Canale & Fruhwirth-Schnatter (2026), R package glt (CRAN).
 # Hmax (upper bound on the number of factors) is set as the number of factors
 # of the other methods: k, k_jic, k_jic + 10, sqrt(p). MCMC settings are the
-# package defaults (niter = 5000, nburn = 2500, thin = 1).
+# those of the authors' simulation study (Canale & Fruhwirth-Schnatter 2026,
+# Section 4): 10,000 iterations, the first 6,000 discarded as burn-in (thin = 1).
 # Point estimates come from the package's own summary(), which averages over
 # the draws that pass the package's counting-rule admissibility filter.
 glt_est <- function(Y, Hmax){
-  fit <- glt::gltfa(Y, Hmax = Hmax, control = list(store_draws = TRUE),
+  fit <- glt::gltfa(Y, mcmc = list(niter = 10000, nburn = 6000, thin = 1),
+                    Hmax = Hmax, control = list(store_draws = TRUE),
                     verbose = FALSE)
   fit_summary <- summary(fit)
   fit$admissible <- glt:::admissible_draws(fit$draws$Delta)
