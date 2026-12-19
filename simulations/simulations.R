@@ -77,7 +77,12 @@ fable_k_sqrt_p <- data.frame()
 
 mgsp_k_def <- data.frame()
 
-glt_k_def <- data.frame()
+unalce_k_def <- data.frame()
+
+glt_true_k <- data.frame()
+glt_k_jic <- data.frame()
+glt_k_jic_over <- data.frame()
+glt_k_sqrt_p <- data.frame()
 
 poet_true_k <- data.frame()
 poet_k_jic <- data.frame()
@@ -85,7 +90,7 @@ poet_k_jic_over <- data.frame()
 poet_k_sqrt_p <- data.frame()
 
 test_barigozzi_cho <- T; test_eigenbayes <- T; test_fable <- T; test_pca <- T;
-test_rotate <- T; test_mgsp <- T; test_glt <- T; test_poet <- T
+test_rotate <- T; test_mgsp <- T; test_glt <- T; test_poet <- T; test_unalce <- T
 
 
 
@@ -233,32 +238,33 @@ for(sim in 1:n_sim){
     pca_k_sqrt_p <- rbind(pca_k_sqrt_p, c(compute_metrics(pca_est, idx_cvg=idx_cvg, idx_fr=idx_fr), pca_time[3], k_sqrt_p))
   }
   
-  if(test_mgsp){
-    ptm <- proc.time() 
-    # 'covSamples' would store a p x p x 8000 array (64 GB at p = 1000), so the
-    # idx_cvg submatrix draws are rebuilt from 'factSamples' + 'sigSamples'
-    out_msgp = linearMGSP(X = data$Y, nrun = 10000, burn = 2000, output=c('covMean', 'factSamples', 'sigSamples', 'numFactors'), verbose=T)
-    msgp_time <- proc.time() - ptm
-    res_msgp<-compute_metrics_mgsp(out_msgp, data$Y, compute_coverage_=TRUE,idx_cvg=idx_cvg,idx_fr=idx_fr)
-    # k column: posterior mean number of factors (as for GLT)
-    mgsp_k_def <- rbind(mgsp_k_def, c(res_msgp, msgp_time[3], mean(out_msgp$numFacts)))
-    rm(out_msgp); gc()
-  }
-
   if(test_glt){
-    # Hmax = ncol(Y) (paper's bound), package-default MCMC length
-    ptm <- proc.time()
-    glt_fit <- tryCatch(glt_est(data$Y), error = function(e) e)
-    glt_time <- proc.time() - ptm
-    if(inherits(glt_fit, "error")){
-      # e.g. summary() stops when no draw passes the admissibility filter
-      print(paste0('GLT failed in replication ', sim, ': ', conditionMessage(glt_fit)))
-      glt_k_def <- rbind(glt_k_def, c(rep(NA_real_, 10), glt_time[3], NA_real_))
-    } else {
-      glt_k_def <- rbind(glt_k_def, c(compute_metrics_glt(glt_fit, compute_coverage_=T, idx_cvg=idx_cvg, idx_fr=idx_fr),
-                                      glt_time[3], glt_fit$H_hat))
+    # Hmax = k, k_jic, k_jic + 10, sqrt(p), package-default MCMC length.
+    # Returns the result row; failed fits (e.g. summary() stops when no draw
+    # passes the admissibility filter) give NA metrics.
+    # k column: posterior mean number of factors.
+    run_glt <- function(Hmax){
+      # glt requires Hmax > 1: if k_jic = 1, Hmax = 2 is used instead
+      Hmax <- max(Hmax, 2)
+      ptm <- proc.time()
+      glt_fit <- tryCatch(glt_est(data$Y, Hmax), error = function(e) e)
+      glt_time <- proc.time() - ptm
+      if(inherits(glt_fit, "error")){
+        print(paste0('GLT (Hmax = ', Hmax, ') failed in replication ', sim, ': ', conditionMessage(glt_fit)))
+        return(c(rep(NA_real_, 10), glt_time[3], NA_real_))
+      }
+      c(compute_metrics_glt(glt_fit, compute_coverage_=T, idx_cvg=idx_cvg, idx_fr=idx_fr),
+        glt_time[3], glt_fit$H_hat)
     }
-    rm(glt_fit)
+    # true k
+    glt_true_k <- rbind(glt_true_k, run_glt(k))
+    # k_hat jic
+    glt_k_jic <- rbind(glt_k_jic, run_glt(k_jic))
+    # k_hat jic + 10
+    glt_k_jic_over <- rbind(glt_k_jic_over, run_glt(k_jic + 10))
+    # k sqrt p
+    glt_k_sqrt_p <- rbind(glt_k_sqrt_p, run_glt(k_sqrt_p))
+    gc()
   }
 
   if(test_poet){
@@ -289,6 +295,35 @@ for(sim in 1:n_sim){
     rm(poet_fit); gc()
   }
 
+
+  if(test_unalce){
+    # grid, precision and MC selection as in competitors/unalce_paper.R
+    # k column: rank of the selected fit
+    ptm <- proc.time()
+    unalce_fit_res <- tryCatch(unalce_est(data$Y), error = function(e) e)
+    unalce_time <- proc.time() - ptm
+    if(inherits(unalce_fit_res, "error")){
+      print(paste0('UNALCE failed in replication ', sim, ': ', conditionMessage(unalce_fit_res)))
+      unalce_k_def <- rbind(unalce_k_def, c(rep(NA_real_, 10), unalce_time[3], NA_real_))
+    } else {
+      print(unalce_fit_res$grid)
+      unalce_k_def <- rbind(unalce_k_def, c(compute_metrics_unalce(unalce_fit_res, idx_fr=idx_fr),
+                                         unalce_time[3], unalce_fit_res$rank))
+    }
+    rm(unalce_fit_res); gc()
+  }
+
+  if(test_mgsp){
+    ptm <- proc.time() 
+    # 'covSamples' would store a p x p x 8000 array (64 GB at p = 1000), so the
+    # idx_cvg submatrix draws are rebuilt from 'factSamples' + 'sigSamples'
+    out_msgp = linearMGSP(X = data$Y, nrun = 10000, burn = 2000, output=c('covMean', 'factSamples', 'sigSamples', 'numFactors'), verbose=T)
+    msgp_time <- proc.time() - ptm
+    res_msgp<-compute_metrics_mgsp(out_msgp, data$Y, compute_coverage_=TRUE,idx_cvg=idx_cvg,idx_fr=idx_fr)
+    # k column: posterior mean number of factors (as for GLT)
+    mgsp_k_def <- rbind(mgsp_k_def, c(res_msgp, msgp_time[3], mean(out_msgp$numFacts)))
+    rm(out_msgp); gc()
+  }
 }
 
 
@@ -320,7 +355,12 @@ names(pca_k_sqrt_p)<- names
 
 names(mgsp_k_def) <- names
 
-names(glt_k_def) <- names
+names(glt_true_k) <- names
+names(glt_k_jic) <- names
+names(glt_k_jic_over) <- names
+names(glt_k_sqrt_p) <- names
+
+names(unalce_k_def) <- names
 
 names(poet_true_k) <- names
 names(poet_k_jic) <- names
@@ -358,7 +398,12 @@ write.csv(fable_k_hat, file.path("simulations", scenario, "fable_k_hat.csv"))
 
 write.csv(mgsp_k_def, file.path("simulations", scenario, "mgsp_k_def.csv"))
 
-write.csv(glt_k_def, file.path("simulations", scenario, "glt_k_def.csv"))
+write.csv(glt_true_k, file.path("simulations", scenario, "glt_true_k.csv"))
+write.csv(glt_k_jic, file.path("simulations", scenario, "glt_k_jic.csv"))
+write.csv(glt_k_jic_over, file.path("simulations", scenario, "glt_k_jic_over.csv"))
+write.csv(glt_k_sqrt_p, file.path("simulations", scenario, "glt_k_sqrt_p.csv"))
+
+write.csv(unalce_k_def, file.path("simulations", scenario, "unalce_k_def.csv"))
 
 write.csv(poet_true_k, file.path("simulations", scenario, "poet_true_k.csv"))
 write.csv(poet_k_jic, file.path("simulations", scenario, "poet_k_jic.csv"))
@@ -375,7 +420,8 @@ label_keep <- c(
   "PCA (k)","PCA (JIC)", "PCA (JIC+10)", "PCA (sqrt(p))",
   "ROTATE (k)","ROTATE (JIC)", "ROTATE (JIC+10)", "ROTATE (sqrt(p))",
   "POET (k)","POET (JIC)", "POET (JIC+10)", "POET (sqrt(p))",
-  "FABLE", "MGSP", "GLT"
+  "GLT (k)","GLT (JIC)", "GLT (JIC+10)", "GLT (sqrt(p))",
+  "UNALCE", "FABLE", "MGSP"
 )
 
 
@@ -383,7 +429,7 @@ csv_files <- list.files(sc_dir, pattern = "\\.csv$", full.names = TRUE)
 plot_dat <- do.call(rbind, lapply(csv_files, read_one_res))
 plot_dat <- subset(plot_dat, label %in% label_keep)
 unique(plot_dat$Method)
-plot_dat$Method <- factor(plot_dat$Method, levels = c("EB", "BC", "PCA", "ROTATE", "POET", "FABLE", "MGSP", "GLT"))
+plot_dat$Method <- factor(plot_dat$Method, levels = c("EB", "BC", "PCA", "ROTATE", "POET", "UNALCE", "FABLE", "MGSP", "GLT"))
 plot_dat$label  <- factor(plot_dat$label, levels = label_keep[label_keep %in% unique(plot_dat$label)])
 unique(plot_dat$Method)
 
@@ -417,9 +463,14 @@ p1 <- ggplot(plot_dat, aes(x = label, y = value, fill = Method)) +
     "POET (JIC+10)" = "POET (JIC+10)",
     "POET (sqrt(p))" = expression(POET~"("~sqrt(p)~")"),
 
+    "GLT (k)" = "GLT (k)",
+    "GLT (JIC)" = "GLT (JIC)",
+    "GLT (JIC+10)" = "GLT (JIC+10)",
+    "GLT (sqrt(p))" = expression(GLT~"("~sqrt(p)~")"),
+
+    "UNALCE" = "UNALCE",
     "FABLE" = "FABLE",
-    "MGSP"  = "MGSP",
-    "GLT"   = "GLT"
+    "MGSP"  = "MGSP"
   )) +
   theme(
     axis.title.x = element_text(size = 34, margin = margin(t = 18)),
@@ -456,7 +507,8 @@ print('eb')
 print(colMeans(eb_k_sqrt_p[, c("ci_cov", "ci_len", "cr_cov", "cr_len")], na.rm = TRUE))
 print('eb')
 print(colMeans(mgsp_k_def[, c("ci_cov", "ci_len", "cr_cov", "cr_len")], na.rm = TRUE))
-glt_k_def <- read.csv(file.path("simulations", scenario, "glt_k_def.csv"))
-print('glt')
-print(colMeans(glt_k_def[, c("ci_cov", "ci_len", "cr_cov", "cr_len")], na.rm = TRUE))
+for(glt_res in c("glt_true_k", "glt_k_jic", "glt_k_jic_over", "glt_k_sqrt_p")){
+  print(glt_res)
+  print(colMeans(read.csv(file.path("simulations", scenario, paste0(glt_res, ".csv")))[, c("ci_cov", "ci_len", "cr_cov", "cr_len")], na.rm = TRUE))
+}
 

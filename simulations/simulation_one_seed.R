@@ -60,7 +60,7 @@ if(sparse){
 subsample_index<- 1:100
 
 test_barigozzi_cho <- T; test_eigenbayes <- T; test_fable <- T; test_pca <- T;
-test_rotate <- T; test_mgsp <- T; test_glt <- T; test_poet <- T
+test_rotate <- T; test_mgsp <- T; test_glt <- T; test_poet <- T; test_unalce <- T
 
 k_sqrt_p <- floor(sqrt(p))
 
@@ -204,32 +204,32 @@ if(test_pca){
   save_row("pca_k_sqrt_p", c(compute_metrics(pca_est, idx_cvg=idx_cvg, idx_fr=idx_fr), pca_time[3], k_sqrt_p))
 }
 
-if(test_mgsp){
-  ptm <- proc.time()
-  # 'covSamples' would store a p x p x 8000 array (64 GB at p = 1000), so the
-  # idx_cvg submatrix draws are rebuilt from 'factSamples' + 'sigSamples'
-  out_msgp = linearMGSP(X = data$Y, nrun = 10000, burn = 2000, output=c('covMean', 'factSamples', 'sigSamples', 'numFactors'), verbose=T)
-  msgp_time <- proc.time() - ptm
-  res_msgp<-compute_metrics_mgsp(out_msgp, data$Y, compute_coverage_=TRUE,idx_cvg=idx_cvg,idx_fr=idx_fr)
-  # k column: posterior mean number of factors (as for GLT)
-  save_row("mgsp_k_def", c(res_msgp, msgp_time[3], mean(out_msgp$numFacts)))
-  rm(out_msgp); gc()
-}
-
 if(test_glt){
-  # Hmax = ncol(Y) (paper's bound), package-default MCMC length
-  ptm <- proc.time()
-  glt_fit <- tryCatch(glt_est(data$Y), error = function(e) e)
-  glt_time <- proc.time() - ptm
-  if(inherits(glt_fit, "error")){
-    # e.g. summary() stops when no draw passes the admissibility filter
-    print(paste0('GLT failed in replication ', sim, ': ', conditionMessage(glt_fit)))
-    save_row("glt_k_def", c(rep(NA_real_, 10), glt_time[3], NA_real_))
-  } else {
-    save_row("glt_k_def", c(compute_metrics_glt(glt_fit, compute_coverage_=T, idx_cvg=idx_cvg, idx_fr=idx_fr),
-                            glt_time[3], glt_fit$H_hat))
+  # Hmax = k, k_jic, k_jic + 10, sqrt(p), package-default MCMC length.
+  # Failed fits (e.g. summary() stops when no draw passes the admissibility
+  # filter) give NA metrics. k column: posterior mean number of factors.
+  run_glt <- function(Hmax){
+    # glt requires Hmax > 1: if k_jic = 1, Hmax = 2 is used instead
+    Hmax <- max(Hmax, 2)
+    ptm <- proc.time()
+    glt_fit <- tryCatch(glt_est(data$Y, Hmax), error = function(e) e)
+    glt_time <- proc.time() - ptm
+    if(inherits(glt_fit, "error")){
+      print(paste0('GLT (Hmax = ', Hmax, ') failed in replication ', sim, ': ', conditionMessage(glt_fit)))
+      return(c(rep(NA_real_, 10), glt_time[3], NA_real_))
+    }
+    c(compute_metrics_glt(glt_fit, compute_coverage_=T, idx_cvg=idx_cvg, idx_fr=idx_fr),
+      glt_time[3], glt_fit$H_hat)
   }
-  rm(glt_fit)
+  # true k
+  save_row("glt_true_k", run_glt(k))
+  # k_hat jic
+  save_row("glt_k_jic", run_glt(k_jic))
+  # k_hat jic + 10
+  save_row("glt_k_jic_over", run_glt(k_jic + 10))
+  # k sqrt p
+  save_row("glt_k_sqrt_p", run_glt(k_sqrt_p))
+  gc()
 }
 
 if(test_poet){
@@ -258,6 +258,35 @@ if(test_poet){
   poet_time <- proc.time() - ptm
   save_row("poet_k_sqrt_p", c(compute_metrics_poet(poet_fit, idx_fr=idx_fr), poet_time[3], k_sqrt_p))
   rm(poet_fit); gc()
+}
+
+if(test_unalce){
+  # grid, precision and MC selection as in competitors/unalce_paper.R
+  # k column: rank of the selected fit
+  ptm <- proc.time()
+  unalce_fit_res <- tryCatch(unalce_est(data$Y), error = function(e) e)
+  unalce_time <- proc.time() - ptm
+  if(inherits(unalce_fit_res, "error")){
+    print(paste0('UNALCE failed in replication ', sim, ': ', conditionMessage(unalce_fit_res)))
+    save_row("unalce_k_def", c(rep(NA_real_, 10), unalce_time[3], NA_real_))
+  } else {
+    print(unalce_fit_res$grid)
+    save_row("unalce_k_def", c(compute_metrics_unalce(unalce_fit_res, idx_fr=idx_fr),
+                               unalce_time[3], unalce_fit_res$rank))
+  }
+  rm(unalce_fit_res); gc()
+}
+
+if(test_mgsp){
+  ptm <- proc.time()
+  # 'covSamples' would store a p x p x 8000 array (64 GB at p = 1000), so the
+  # idx_cvg submatrix draws are rebuilt from 'factSamples' + 'sigSamples'
+  out_msgp = linearMGSP(X = data$Y, nrun = 10000, burn = 2000, output=c('covMean', 'factSamples', 'sigSamples', 'numFactors'), verbose=T)
+  msgp_time <- proc.time() - ptm
+  res_msgp<-compute_metrics_mgsp(out_msgp, data$Y, compute_coverage_=TRUE,idx_cvg=idx_cvg,idx_fr=idx_fr)
+  # k column: posterior mean number of factors (as for GLT)
+  save_row("mgsp_k_def", c(res_msgp, msgp_time[3], mean(out_msgp$numFacts)))
+  rm(out_msgp); gc()
 }
 
 print(paste0('seed ', seed, ' done'))

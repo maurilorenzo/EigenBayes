@@ -15,6 +15,7 @@ library(readxl)
 library(truncnorm)
 library(glt)
 library(POET)
+source('competitors/unalce_paper.R')
 
 source('eigenbayes_functions.R')
 
@@ -387,13 +388,13 @@ compute_metrics_poet <- function(fit, idx_fr=1:100){
 
 
 # GLT: Canale & Fruhwirth-Schnatter (2026), R package glt (CRAN).
-# Hmax = ncol(Y): the paper bounds the number of factors only by the number of
-# variables m; ncol(Y) is also the package default. MCMC settings are the
+# Hmax (upper bound on the number of factors) is set as the number of factors
+# of the other methods: k, k_jic, k_jic + 10, sqrt(p). MCMC settings are the
 # package defaults (niter = 5000, nburn = 2500, thin = 1).
 # Point estimates come from the package's own summary(), which averages over
 # the draws that pass the package's counting-rule admissibility filter.
-glt_est <- function(Y){
-  fit <- glt::gltfa(Y, Hmax = ncol(Y), control = list(store_draws = TRUE),
+glt_est <- function(Y, Hmax){
+  fit <- glt::gltfa(Y, Hmax = Hmax, control = list(store_draws = TRUE),
                     verbose = FALSE)
   fit_summary <- summary(fit)
   fit$admissible <- glt:::admissible_draws(fit$draws$Delta)
@@ -498,6 +499,27 @@ compute_metrics_mgsp <- function(out_mgsp, Y, compute_coverage_=FALSE,
 }
 
 
+# UNALCE: Farne & Montanari (2020), implemented as in the paper in
+# competitors/unalce_paper.R (grid, precision and MC details listed there).
+unalce_est <- function(Y){
+  fit <- unalce_paper(Y)
+  fit$Lambda_outer_hat <- fit$L
+  fit$Theta_hat <- fit$Sigma
+  return(fit)
+}
+
+compute_metrics_unalce <- function(fit, idx_fr=1:100){
+  res <- rep(NA_real_, 10)
+  res[1] <- fro_rel_err(fit$Lambda_outer_hat, Lambda_outer_0)
+  res[2] <- fro_rel_err(fit$Lambda_outer_hat[idx_fr, idx_fr], Lambda_outer_0[idx_fr, idx_fr])
+  res[3] <- fro_rel_err(fit$Theta_hat, Theta_0)
+  res[4] <- fro_rel_err(fit$Theta_hat[idx_fr, idx_fr], Theta_0[idx_fr, idx_fr])
+  # res[5], res[6]: UNALCE estimates the covariance only (no low-rank signal)
+  # res[7:10]: UNALCE provides no interval estimates
+  return(res)
+}
+
+
 read_one_res <- function(path){
   tmp <- read.csv(path, check.names = FALSE)
   vals <- tmp$C_fr
@@ -521,6 +543,8 @@ read_one_res <- function(path){
     "GLT"
   } else if(grepl("^poet_", file)) {
     "POET"
+  } else if(grepl("^unalce_", file)) {
+    "UNALCE"
   }
   
   variant <- sub("^[^_]+_", "", file)
@@ -535,7 +559,7 @@ read_one_res <- function(path){
     variant
   )
   
-  label <- if(method %in% c("FABLE","MGSP","GLT")) method else paste0(method," (",variant_lab,")")  
+  label <- if(method %in% c("FABLE","MGSP","UNALCE")) method else paste0(method," (",variant_lab,")")  
   data.frame(
     value = vals,
     Method = method,
