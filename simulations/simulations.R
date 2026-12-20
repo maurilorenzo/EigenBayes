@@ -79,6 +79,13 @@ mgsp_k_def <- data.frame()
 
 unalce_k_def <- data.frame()
 
+flash_k_def <- data.frame()
+
+ebcd_true_k <- data.frame()
+ebcd_k_jic <- data.frame()
+ebcd_k_jic_over <- data.frame()
+ebcd_k_sqrt_p <- data.frame()
+
 glt_true_k <- data.frame()
 glt_k_jic <- data.frame()
 glt_k_jic_over <- data.frame()
@@ -91,6 +98,7 @@ poet_k_sqrt_p <- data.frame()
 
 test_barigozzi_cho <- T; test_eigenbayes <- T; test_fable <- T; test_pca <- T;
 test_rotate <- T; test_mgsp <- T; test_glt <- T; test_poet <- T; test_unalce <- T
+test_flash <- T; test_ebcd <- T
 
 
 
@@ -238,6 +246,44 @@ for(sim in 1:n_sim){
     pca_k_sqrt_p <- rbind(pca_k_sqrt_p, c(compute_metrics(pca_est, idx_cvg=idx_cvg, idx_fr=idx_fr), pca_time[3], k_sqrt_p))
   }
   
+  if(test_flash){
+    # flashier: var_type = 2, backfit = TRUE, other arguments at their defaults
+    # (see flash_est); intervals from 4000 draws of its posterior sampler.
+    # k column: number of factors in the fit
+    ptm <- proc.time()
+    flash_fit <- tryCatch(flash_est(data$Y), error = function(e) e)
+    flash_time <- proc.time() - ptm
+    if(inherits(flash_fit, "error")){
+      print(paste0('flashier failed in replication ', sim, ': ', conditionMessage(flash_fit)))
+      flash_k_def <- rbind(flash_k_def, c(rep(NA_real_, 10), flash_time[3], NA_real_))
+    } else {
+      flash_k_def <- rbind(flash_k_def, c(compute_metrics_flash(flash_fit, compute_coverage_=T, idx_cvg=idx_cvg, idx_fr=idx_fr),
+                                          flash_time[3], flash_fit$K))
+    }
+    rm(flash_fit); gc()
+  }
+
+  if(test_ebcd){
+    # EBCD: Kmax = k, k_jic, k_jic + 10, sqrt(p), other arguments at the package
+    # defaults (see ebcd_est). Failed fits give NA metrics. k column: Kmax.
+    run_ebcd <- function(K){
+      ptm <- proc.time()
+      ebcd_fit <- tryCatch(ebcd_est(data$Y, K), error = function(e) e)
+      ebcd_time <- proc.time() - ptm
+      if(inherits(ebcd_fit, "error")){
+        print(paste0('EBCD (Kmax = ', K, ') failed in replication ', sim, ': ', conditionMessage(ebcd_fit)))
+        return(c(rep(NA_real_, 10), ebcd_time[3], K))
+      }
+      print(paste0('EBCD (Kmax = ', K, '): ', ebcd_fit$backfit_iters, ' backfit iterations, ', round(ebcd_time[3]), ' s'))
+      c(compute_metrics_ebcd(ebcd_fit, idx_fr=idx_fr), ebcd_time[3], K)
+    }
+    ebcd_true_k <- rbind(ebcd_true_k, run_ebcd(k))
+    ebcd_k_jic <- rbind(ebcd_k_jic, run_ebcd(k_jic))
+    ebcd_k_jic_over <- rbind(ebcd_k_jic_over, run_ebcd(k_jic + 10))
+    ebcd_k_sqrt_p <- rbind(ebcd_k_sqrt_p, run_ebcd(k_sqrt_p))
+    gc()
+  }
+
   if(test_glt){
     # Hmax = k, k_jic, k_jic + 10, sqrt(p); MCMC length as in the authors' simulations (10,000 iterations, 6,000 burn-in).
     # Returns the result row; failed fits (e.g. summary() stops when no draw
@@ -361,6 +407,13 @@ names(glt_k_sqrt_p) <- names
 
 names(unalce_k_def) <- names
 
+names(flash_k_def) <- names
+
+names(ebcd_true_k) <- names
+names(ebcd_k_jic) <- names
+names(ebcd_k_jic_over) <- names
+names(ebcd_k_sqrt_p) <- names
+
 names(poet_true_k) <- names
 names(poet_k_jic) <- names
 names(poet_k_jic_over) <- names
@@ -404,6 +457,13 @@ write.csv(glt_k_sqrt_p, file.path("simulations", scenario, "glt_k_sqrt_p.csv"))
 
 write.csv(unalce_k_def, file.path("simulations", scenario, "unalce_k_def.csv"))
 
+write.csv(flash_k_def, file.path("simulations", scenario, "flash_k_def.csv"))
+
+write.csv(ebcd_true_k, file.path("simulations", scenario, "ebcd_true_k.csv"))
+write.csv(ebcd_k_jic, file.path("simulations", scenario, "ebcd_k_jic.csv"))
+write.csv(ebcd_k_jic_over, file.path("simulations", scenario, "ebcd_k_jic_over.csv"))
+write.csv(ebcd_k_sqrt_p, file.path("simulations", scenario, "ebcd_k_sqrt_p.csv"))
+
 write.csv(poet_true_k, file.path("simulations", scenario, "poet_true_k.csv"))
 write.csv(poet_k_jic, file.path("simulations", scenario, "poet_k_jic.csv"))
 write.csv(poet_k_jic_over, file.path("simulations", scenario, "poet_k_jic_over.csv"))
@@ -420,7 +480,8 @@ label_keep <- c(
   "ROTATE (k)","ROTATE (JIC)", "ROTATE (JIC+10)", "ROTATE (sqrt(p))",
   "POET (k)","POET (JIC)", "POET (JIC+10)", "POET (sqrt(p))",
   "GLT (k)","GLT (JIC)", "GLT (JIC+10)", "GLT (sqrt(p))",
-  "UNALCE", "FABLE", "MGSP"
+  "EBCD (k)","EBCD (JIC)", "EBCD (JIC+10)", "EBCD (sqrt(p))",
+  "UNALCE", "FLASH", "FABLE", "MGSP"
 )
 
 
@@ -428,7 +489,7 @@ csv_files <- list.files(sc_dir, pattern = "\\.csv$", full.names = TRUE)
 plot_dat <- do.call(rbind, lapply(csv_files, read_one_res))
 plot_dat <- subset(plot_dat, label %in% label_keep)
 unique(plot_dat$Method)
-plot_dat$Method <- factor(plot_dat$Method, levels = c("EB", "BC", "PCA", "ROTATE", "POET", "UNALCE", "FABLE", "MGSP", "GLT"))
+plot_dat$Method <- factor(plot_dat$Method, levels = c("EB", "BC", "PCA", "ROTATE", "POET", "UNALCE", "FLASH", "EBCD", "FABLE", "MGSP", "GLT"))
 plot_dat$label  <- factor(plot_dat$label, levels = label_keep[label_keep %in% unique(plot_dat$label)])
 unique(plot_dat$Method)
 
@@ -467,7 +528,13 @@ p1 <- ggplot(plot_dat, aes(x = label, y = value, fill = Method)) +
     "GLT (JIC+10)" = "GLT (JIC+10)",
     "GLT (sqrt(p))" = expression(GLT~"("~sqrt(p)~")"),
 
+    "EBCD (k)" = "EBCD (k)",
+    "EBCD (JIC)" = "EBCD (JIC)",
+    "EBCD (JIC+10)" = "EBCD (JIC+10)",
+    "EBCD (sqrt(p))" = expression(EBCD~"("~sqrt(p)~")"),
+
     "UNALCE" = "UNALCE",
+    "FLASH" = "FLASH",
     "FABLE" = "FABLE",
     "MGSP"  = "MGSP"
   )) +

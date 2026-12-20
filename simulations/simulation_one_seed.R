@@ -30,7 +30,7 @@ if(is.na(adapt_to_outcome)) stop("--adapt_to_outcome must be T or F")
 if(is.na(sparse)) stop("--sparse must be T or F")
 if(is.na(seed) || seed < 1) stop("--seed must be a positive integer")
 # --methods: "all" (default) or a list separated by "," or "+", e.g. glt,unalce
-all_methods <- c("fable", "bc", "eb", "rotate", "pca", "glt", "poet", "unalce", "mgsp")
+all_methods <- c("fable", "bc", "eb", "rotate", "pca", "flash", "ebcd", "glt", "poet", "unalce", "mgsp")
 methods <- if(sim_args$methods == "all") all_methods else strsplit(sim_args$methods, "[,+]")[[1]]
 if(length(methods) == 0 || !all(methods %in% all_methods)){
   stop("--methods must be 'all' or a list of: ", paste(all_methods, collapse = ", "))
@@ -70,6 +70,7 @@ test_eigenbayes <- "eb" %in% methods; test_rotate <- "rotate" %in% methods
 test_pca <- "pca" %in% methods; test_glt <- "glt" %in% methods
 test_poet <- "poet" %in% methods; test_unalce <- "unalce" %in% methods
 test_mgsp <- "mgsp" %in% methods
+test_flash <- "flash" %in% methods; test_ebcd <- "ebcd" %in% methods
 
 k_sqrt_p <- floor(sqrt(p))
 
@@ -120,7 +121,7 @@ if(test_fable){
                             fable_time[3], fable_est$estRank))
   k_jic <- fable_est$estRank
   rm(fable_est)
-} else if(test_barigozzi_cho || test_eigenbayes || test_rotate || test_pca || test_glt || test_poet){
+} else if(test_barigozzi_cho || test_eigenbayes || test_rotate || test_pca || test_glt || test_poet || test_ebcd){
   # FABLE not selected: its point estimate is still computed, only to obtain
   # k_jic (as above); no FABLE result is saved
   k_jic <- FABLEPosteriorMean_2(data$Y)$estRank
@@ -217,6 +218,48 @@ if(test_pca){
   pca_est <- spectral_est(data$Y, s_Y, k_sqrt_p)
   pca_time <- proc.time() - ptm
   save_row("pca_k_sqrt_p", c(compute_metrics(pca_est, idx_cvg=idx_cvg, idx_fr=idx_fr), pca_time[3], k_sqrt_p))
+}
+
+if(test_flash){
+  # flashier: var_type = 2, backfit = TRUE, other arguments at their defaults
+  # (see flash_est); intervals from 4000 draws of its posterior sampler.
+  # k column: number of factors in the fit
+  ptm <- proc.time()
+  flash_fit <- tryCatch(flash_est(data$Y), error = function(e) e)
+  flash_time <- proc.time() - ptm
+  if(inherits(flash_fit, "error")){
+    print(paste0('flashier failed in replication ', sim, ': ', conditionMessage(flash_fit)))
+    save_row("flash_k_def", c(rep(NA_real_, 10), flash_time[3], NA_real_))
+  } else {
+    save_row("flash_k_def", c(compute_metrics_flash(flash_fit, compute_coverage_=T, idx_cvg=idx_cvg, idx_fr=idx_fr),
+                              flash_time[3], flash_fit$K))
+  }
+  rm(flash_fit); gc()
+}
+
+if(test_ebcd){
+  # EBCD: Kmax = k, k_jic, k_jic + 10, sqrt(p), other arguments at the package
+  # defaults (see ebcd_est). Failed fits give NA metrics. k column: Kmax.
+  run_ebcd <- function(K){
+    ptm <- proc.time()
+    ebcd_fit <- tryCatch(ebcd_est(data$Y, K), error = function(e) e)
+    ebcd_time <- proc.time() - ptm
+    if(inherits(ebcd_fit, "error")){
+      print(paste0('EBCD (Kmax = ', K, ') failed in replication ', sim, ': ', conditionMessage(ebcd_fit)))
+      return(c(rep(NA_real_, 10), ebcd_time[3], K))
+    }
+    print(paste0('EBCD (Kmax = ', K, '): ', ebcd_fit$backfit_iters, ' backfit iterations, ', round(ebcd_time[3]), ' s'))
+    c(compute_metrics_ebcd(ebcd_fit, idx_fr=idx_fr), ebcd_time[3], K)
+  }
+  # true k
+  save_row("ebcd_true_k", run_ebcd(k))
+  # k_hat jic
+  save_row("ebcd_k_jic", run_ebcd(k_jic))
+  # k_hat jic + 10
+  save_row("ebcd_k_jic_over", run_ebcd(k_jic + 10))
+  # k sqrt p
+  save_row("ebcd_k_sqrt_p", run_ebcd(k_sqrt_p))
+  gc()
 }
 
 if(test_glt){

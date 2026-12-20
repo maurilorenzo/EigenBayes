@@ -15,6 +15,8 @@ library(readxl)
 library(truncnorm)
 library(glt)
 library(POET)
+library(flashier)
+library(ebcd)
 source('competitors/unalce_paper.R')
 
 source('eigenbayes_functions.R')
@@ -503,6 +505,119 @@ compute_metrics_mgsp <- function(out_mgsp, Y, compute_coverage_=FALSE,
 
 # UNALCE: Farne & Montanari (2020), implemented as in the paper in
 # competitors/unalce_paper.R (grid, precision and MC details listed there).
+# flashier (empirical Bayes matrix factorization, Wang & Stephens 2021):
+#   Y (n x p) = L F' + E,  l_ik ~ g_l^(k),  f_jk ~ g_f^(k),  e_ij ~ N(0, s_j^2)
+# Fit: flash() with one residual variance per variable (var_type = 2) and
+# backfitting, as in the package vignettes; every other argument at its
+# default (point-normal priors, greedy_Kmax = 50, nullcheck = TRUE).
+# Rows of Y are observations, so flashier's 'loadings' L are the factor scores
+# and its 'factors' F (p x K) play the role of Lambda. Given F, the model
+# implies Cov(y_i) = F D F' + diag(s^2), with D = diag of the second moments of
+# the fitted priors g_l^(k) (point-normal, mean zero).
+flash_est <- function(Y){
+  fl <- flashier::flash(Y, var_type = 2L, backfit = TRUE)
+  K <- fl$n_factors
+  p <- ncol(Y)
+  s2 <- fl$residuals_sd^2
+  stopifnot(length(s2) == p)
+  if(K > 0){
+    stopifnot(all(sapply(fl$L_ghat, inherits, what = "normalmix")))
+    d <- sapply(fl$L_ghat, function(g) sum(g$pi * (g$mean^2 + g$sd^2)))
+    # posterior mean of F D F' under flashier's posterior for F (independent
+    # across entries): F_pm D F_pm' + diag(sum_k d_k F_psd[, k]^2)
+    Lambda_outer_hat <- fl$F_pm %*% (d * t(fl$F_pm)) + diag(as.vector(fl$F_psd^2 %*% d), p)
+  } else {
+    d <- numeric(0)
+    Lambda_outer_hat <- matrix(0, p, p)
+  }
+  list(fl = fl, K = K, d = d, sigmas_sq_hat = s2,
+       Lambda_outer_hat = Lambda_outer_hat,
+       Theta_hat = Lambda_outer_hat + diag(s2, p),
+       Y_hat = fitted(fl))
+}
+
+# res[1:6] as in compute_metrics (Y_hat = E(L) E(F)', fitted.flash);
+# res[7:8] NA (no frequentist intervals); res[9:10]: equal-tailed 95%
+# intervals from n_draws draws of F from flashier's posterior sampler
+# (fl$sampler), Theta_s = F_s D F_s' + diag(s^2) on the idx_cvg submatrix.
+compute_metrics_flash <- function(fit, compute_coverage_=F, idx_cvg=1:100, idx_fr=1:100,
+                                  n_draws=4000, batch=200){
+  res <- rep(NA_real_, 10)
+  res[1] <- fro_rel_err(fit$Lambda_outer_hat, Lambda_outer_0)
+  res[2] <- fro_rel_err(fit$Lambda_outer_hat[idx_fr, idx_fr], Lambda_outer_0[idx_fr, idx_fr])
+  res[3] <- fro_rel_err(fit$Theta_hat, Theta_0)
+  res[4] <- fro_rel_err(fit$Theta_hat[idx_fr, idx_fr], Theta_0[idx_fr, idx_fr])
+  res[5] <- fro_rel_err(fit$Y_hat, X)
+  res[6] <- fro_rel_err(fit$Y_hat[, idx_fr], X[, idx_fr])
+  if(compute_coverage_){
+    q <- length(idx_cvg)
+    theta_sub_draws <- array(NA_real_, dim = c(q, q, n_draws))
+    if(fit$K > 0){
+      # draws are independent; they are generated 'batch' at a time only so
+      # that the full L (n x K) and F (p x K) draws are not all kept in memory
+      done <- 0
+      while(done < n_draws){
+        m <- min(batch, n_draws - done)
+        smp <- fit$fl$sampler(m)
+        for(i in 1:m){
+          F_sub <- smp[[i]]$F[idx_cvg, , drop = FALSE]
+          theta_sub_draws[, , done + i] <- F_sub %*% (fit$d * t(F_sub)) +
+            diag(fit$sigmas_sq_hat[idx_cvg], nrow = q)
+        }
+        done <- done + m
+        rm(smp)
+      }
+    } else {
+      for(i in 1:n_draws) theta_sub_draws[, , i] <- diag(fit$sigmas_sq_hat[idx_cvg], nrow = q)
+    }
+    flash_cis <- list()
+    flash_cis$credible_intervals <- array(NA, dim = c(2, q, q))
+    flash_cis$credible_intervals[1, , ] <- apply(theta_sub_draws, c(1, 2), quantile, probs = 0.025)
+    flash_cis$credible_intervals[2, , ] <- apply(theta_sub_draws, c(1, 2), quantile, probs = 0.975)
+    flash_cov <- compute_coverage(Theta_0[idx_cvg, idx_cvg], flash_cis, confidence_intervals = F,
+                                  subsample_index = 1:q)
+    res[9] <- mean(flash_cov$coverage_credible_intervals)
+    res[10] <- mean(flash_cov$length_credible_intervals)
+  }
+  return(res)
+}
+
+# EBCD (empirical Bayes covariance decomposition, Kang & Stephens), package
+# ebcd from github.com/joonsukkang/ebcd: ebcd(X = Y, Kmax = K) with every other
+# argument at its default (point-Laplace prior, tolerances, iteration caps).
+# Model: A = Z L' + E, Z'Z = N I_K, e ~ iid N(0, 1/tau), with A = Y when
+# n <= p. Lambda Lambda' is estimated by L L' (the paper's covariance
+# decomposition, X'X/N ~ L L') and Theta by the model-implied L L' + (1/tau) I.
+ebcd_est <- function(Y, K){
+  fit <- ebcd::ebcd(X = Y, Kmax = K)
+  p <- ncol(Y)
+  Lambda_outer_hat <- tcrossprod(fit$EL)
+  # fitted data matrix Z L' (only when ebcd worked on Y itself, i.e. n <= p)
+  Y_hat <- if(nrow(fit$A) == nrow(Y) && isTRUE(all.equal(fit$A, Y, check.attributes = FALSE))){
+    fit$Z %*% t(fit$EL)
+  } else NULL
+  list(fit = fit, K = K, Lambda_outer_hat = Lambda_outer_hat,
+       sigma2_hat = 1 / fit$tau,
+       Theta_hat = Lambda_outer_hat + diag(1 / fit$tau, p),
+       Y_hat = Y_hat,
+       backfit_iters = length(fit$vec.obj))
+}
+
+# res[1:6] as in compute_metrics (res[5:6] NA if ebcd did not work on Y);
+# res[7:10] NA: ebcd gives point estimates only
+compute_metrics_ebcd <- function(fit, idx_fr=1:100){
+  res <- rep(NA_real_, 10)
+  res[1] <- fro_rel_err(fit$Lambda_outer_hat, Lambda_outer_0)
+  res[2] <- fro_rel_err(fit$Lambda_outer_hat[idx_fr, idx_fr], Lambda_outer_0[idx_fr, idx_fr])
+  res[3] <- fro_rel_err(fit$Theta_hat, Theta_0)
+  res[4] <- fro_rel_err(fit$Theta_hat[idx_fr, idx_fr], Theta_0[idx_fr, idx_fr])
+  if(!is.null(fit$Y_hat)){
+    res[5] <- fro_rel_err(fit$Y_hat, X)
+    res[6] <- fro_rel_err(fit$Y_hat[, idx_fr], X[, idx_fr])
+  }
+  return(res)
+}
+
 unalce_est <- function(Y){
   fit <- unalce_paper(Y)
   fit$Lambda_outer_hat <- fit$L
@@ -547,6 +662,10 @@ read_one_res <- function(path){
     "POET"
   } else if(grepl("^unalce_", file)) {
     "UNALCE"
+  } else if(grepl("^flash_", file)) {
+    "FLASH"
+  } else if(grepl("^ebcd_", file)) {
+    "EBCD"
   }
   
   variant <- sub("^[^_]+_", "", file)
@@ -561,7 +680,7 @@ read_one_res <- function(path){
     variant
   )
   
-  label <- if(method %in% c("FABLE","MGSP","UNALCE")) method else paste0(method," (",variant_lab,")")  
+  label <- if(method %in% c("FABLE","MGSP","UNALCE","FLASH")) method else paste0(method," (",variant_lab,")")  
   data.frame(
     value = vals,
     Method = method,
