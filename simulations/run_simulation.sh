@@ -75,5 +75,8 @@ case "$SEED" in
     Rscript simulations/simulation_one_seed.R ${ARGS} --seed=${SEED} --methods=${METHODS}
     ;;
 esac
+status=$?
 
-echo "$(date) finished"
+echo "$(date) finished (exit status ${status})"
+# a failed R run marks the job FAILED in sacct
+exit ${status}

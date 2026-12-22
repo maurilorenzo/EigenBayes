@@ -200,7 +200,11 @@ compute_metrics <- function(est, compute_coverage_=F, idx_cvg=1:100, idx_fr=1:10
   res[1] <- fro_rel_err(est_cov, Lambda_outer_0)
   res[2] <- fro_rel_err(est_cov[idx_fr, idx_fr], Lambda_outer_0[idx_fr, idx_fr])
   
-  est_cov  <- est_cov + diag(est$sigmas_sq_hat)
+  # EigenBayes: posterior mean of the residual variances (sigmas_sq_mean, as in
+  # the application); BC, PCA, ROTATE (no sigmas_sq_mean): their sigmas_sq_hat
+  sigmas_sq_cov <- if(!is.null(est$sigmas_sq_mean)) est$sigmas_sq_mean else est$sigmas_sq_hat
+  stopifnot(length(sigmas_sq_cov) == ncol(est_cov))
+  est_cov  <- est_cov + diag(sigmas_sq_cov)
   res[3] <- fro_rel_err(est_cov, Theta_0)
   res[4] <- fro_rel_err(est_cov[idx_fr, idx_fr], Theta_0[idx_fr, idx_fr])
   res[5] <- fro_rel_err(est$Y_hat, X)
@@ -330,6 +334,7 @@ rotate_est <- function(Y, k, lambda1=0.001){
 }
 
 spectral_est <- function(Y, s_Y, k){
+  n <- nrow(Y)  # was taken from the calling environment
   U <- s_Y$u[,1:k, drop=F]
   V <- s_Y$v[,1:k, drop=F]
   D <- diag(as.vector(s_Y$d[1:k, drop=F]))
