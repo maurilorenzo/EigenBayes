@@ -8,14 +8,15 @@ library(ggplot2)
 #   source("application/plot_application.R")
 #   res <- plot_application()                    # both panels, shown and saved in application/fig
 #   res <- plot_application(drop = "GLT")        # without some competitors
-#   res <- plot_application(drop = "MGSP-3000")  # MGSP = 10,000 / 6,000 chain, MGSP-3000 = 3,000 / 1,000
+#   res <- plot_application(drop = c("MGSP-3000", "MGSP-5000"))
+#     MGSP = 10,000 / 6,000 chain, MGSP-3000 = 3,000 / 1,000, MGSP-5000 = 5,000 / 2,500
 #   res <- plot_application(band = "ci")         # band = mean +/- t_{0.975} sd / sqrt(splits)
 #
 # Left panel: mean over splits of the difference in out-of-sample log-likelihood
 # (sum over the test samples) between EigenBayes and each competitor, as K varies,
 # with pointwise 95% bands: band = "quantile" (2.5% and 97.5% quantiles across
 # splits, default) or band = "ci" (95% t-interval for the mean).
-# For FABLE, MGSP, MGSP-3000 and FLASH (no K) EigenBayes at each K is compared with their single fit.
+# For FABLE, MGSP, MGSP-3000, MGSP-5000 and FLASH (no K) EigenBayes at each K is compared with their single fit.
 # Right panel: p-values across splits of the one-sided paired t-test (over the
 # test samples) of EigenBayes > competitor, for K = k_jic + 10 and K = floor(sqrt(p)).
 plot_application <- function(drop = NULL, band = c("quantile", "ci")){
@@ -24,10 +25,10 @@ plot_application <- function(drop = NULL, band = c("quantile", "ci")){
   if(length(files) == 0) stop("no results in application/results")
   ll <- do.call(rbind, lapply(files, read.csv))
   labels <- c(eb = "EB", bc = "BC", pca = "PCA", rotate = "ROTATE", glt = "GLT", ebcd = "EBCD",
-              fable = "FABLE", mgsp = "MGSP", mgsp3000 = "MGSP-3000", flash = "FLASH")
+              fable = "FABLE", mgsp = "MGSP", mgsp3000 = "MGSP-3000", mgsp5000 = "MGSP-5000", flash = "FLASH")
   ll$Method <- unname(labels[ll$method])
-  no_k <- c("FABLE", "MGSP", "MGSP-3000", "FLASH")
-  competitors <- setdiff(c("BC", "PCA", "ROTATE", "GLT", "EBCD", "FABLE", "MGSP", "MGSP-3000", "FLASH"), drop)
+  no_k <- c("FABLE", "MGSP", "MGSP-3000", "MGSP-5000", "FLASH")
+  competitors <- setdiff(c("BC", "PCA", "ROTATE", "GLT", "EBCD", "FABLE", "MGSP", "MGSP-3000", "MGSP-5000", "FLASH"), drop)
 
   # total test log-likelihood per split, method, K label
   tot <- aggregate(loglik ~ split + Method + k_label + k, data = ll, FUN = sum)

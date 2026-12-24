@@ -9,8 +9,9 @@ source('simulations/helpers_simulations.R')
 #
 # --split    split id (1-50); the test set is sample(1:n, floor(0.2 n)) after set.seed(split)
 # --methods  "all" or a list of: eb, bc, pca, rotate, glt, ebcd (need a number of
-#            factors) and fable, flash, mgsp, mgsp3000 (choose it themselves);
-#            mgsp = 10,000 iterations / 6,000 burn-in, mgsp3000 = 3,000 / 1,000
+#            factors) and fable, flash, mgsp, mgsp3000, mgsp5000 (choose it themselves);
+#            mgsp = 10,000 iterations / 6,000 burn-in, mgsp3000 = 3,000 / 1,000,
+#            mgsp5000 = 5,000 / 2,500
 # --k        number of factors for eb, bc, pca, rotate, glt, ebcd: "all" or a list of
 #            k40, k50, ..., k160 (the grid of the paper), jic10 (k_jic + 10, with
 #            k_jic the FABLE rank estimate on the training data) and sqrtp (floor(sqrt(p)))
@@ -34,7 +35,7 @@ split_id <- as.integer(app_args$split)
 if(is.na(split_id) || split_id < 1) stop("--split must be a positive integer")
 
 k_methods <- c("eb", "bc", "pca", "rotate", "glt", "ebcd")
-default_methods <- c("fable", "flash", "mgsp", "mgsp3000")
+default_methods <- c("fable", "flash", "mgsp", "mgsp3000", "mgsp5000")
 all_methods <- c(k_methods, default_methods)
 methods <- if(app_args$methods == "all") all_methods else strsplit(app_args$methods, "[,+]")[[1]]
 if(length(methods) == 0 || !all(methods %in% all_methods)){
@@ -81,9 +82,10 @@ save_ll <- function(method, k_label, k, ll, time){
 # each fit gets its own seed, so a result does not depend on which other
 # methods or k ran in the same job
 fit_seed <- function(method, k){ 1e6 * split_id + 1e3 * match(method, all_methods) + k }
-# mgsp3000 uses the seed of mgsp, so its chain is the first 3,000 iterations of
-# the mgsp chain on the same split (burn-in only changes which draws are kept)
-seed_method <- function(method){ if(method == "mgsp3000") "mgsp" else method }
+# mgsp3000 and mgsp5000 use the seed of mgsp, so their chains are the first 3,000
+# and 5,000 iterations of the mgsp chain on the same split (burn-in only changes
+# which draws are kept)
+seed_method <- function(method){ if(method %in% c("mgsp3000", "mgsp5000")) "mgsp" else method }
 # fit_fun() returns list(Sigma = estimated covariance, k = number of factors to
 # record); time = fit + covariance construction. A failed fit is reported in the
 # log, writes no result file, and the job goes on with the next fit.
@@ -176,6 +178,13 @@ if("mgsp" %in% methods) fit_and_save("mgsp", "default", 0, function(){
 if("mgsp3000" %in% methods) fit_and_save("mgsp3000", "default", 0, function(){
   # shorter chain, as in the paper: 3,000 iterations, 1,000 burn-in
   out <- linearMGSP(X = Y_train, nrun = 3000, burn = 1000,
+                    output = c('covMean', 'numFactors'), verbose = TRUE)
+  list(Sigma = out$covMean, k = mean(out$numFacts))
+})
+
+if("mgsp5000" %in% methods) fit_and_save("mgsp5000", "default", 0, function(){
+  # 5,000 iterations, the first half (2,500) as burn-in
+  out <- linearMGSP(X = Y_train, nrun = 5000, burn = 2500,
                     output = c('covMean', 'numFactors'), verbose = TRUE)
   list(Sigma = out$covMean, k = mean(out$numFacts))
 })
