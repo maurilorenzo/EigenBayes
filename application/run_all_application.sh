@@ -3,27 +3,30 @@
 #   bash application/run_all_application.sh
 #
 #   fast   eb, bc, pca, rotate (all K labels) + fable, flash: one job per split
-#   mgsp   one job per split
+#   mgsp       one job per split (10,000 iterations / 6,000 burn-in)
+#   mgsp3000   one job per split (3,000 iterations / 1,000 burn-in)
 #   glt    one job per split and per K label
 #   ebcd   one job per split and per K label
 #
 # Options through environment variables, e.g.
 #   GROUPS_RUN=glt,ebcd N_SPLITS=50 MAX_PARALLEL=100 bash application/run_all_application.sh
-#   GROUPS_RUN    which of fast,mgsp,glt,ebcd to submit (default all four)
+#   GROUPS_RUN    which of fast,mgsp,mgsp3000,glt,ebcd to submit (default all five)
 #   N_SPLITS      number of random splits (default 50)
 #   K_LABELS      K labels for eb, bc, pca, rotate, glt, ebcd
 #                 (default k40,...,k160,jic10,sqrtp)
 #   MAX_PARALLEL  if set, at most this many tasks of one array run at once
-#   MEM_FAST, MEM_MGSP, MEM_GLT, MEM_EBCD   memory per job (default 32G, 32G, 96G, 32G)
+#   MEM_FAST, MEM_MGSP, MEM_MGSP3000, MEM_GLT, MEM_EBCD   memory per job
+#                 (default 32G, 32G, 8G, 96G, 32G; MGSP peaked at 2.2 GB on split 1)
 
 set -euo pipefail
 
-GROUPS_RUN=${GROUPS_RUN:-fast,mgsp,glt,ebcd}
+GROUPS_RUN=${GROUPS_RUN:-fast,mgsp,mgsp3000,glt,ebcd}
 N_SPLITS=${N_SPLITS:-50}
 K_LABELS=${K_LABELS:-k40,k50,k60,k70,k80,k90,k100,k110,k120,k130,k140,k150,k160,jic10,sqrtp}
 MAX_PARALLEL=${MAX_PARALLEL:-}
 MEM_FAST=${MEM_FAST:-32G}
 MEM_MGSP=${MEM_MGSP:-32G}
+MEM_MGSP3000=${MEM_MGSP3000:-8G}
 MEM_GLT=${MEM_GLT:-96G}
 MEM_EBCD=${MEM_EBCD:-32G}
 
@@ -49,8 +52,9 @@ for G in ${GROUPS_RUN//,/ }; do
   case "$G" in
     fast) submit fast eb,bc,pca,rotate,fable,flash split "1-${N_SPLITS}" "${MEM_FAST}" ;;
     mgsp) submit mgsp mgsp split "1-${N_SPLITS}" "${MEM_MGSP}" ;;
+    mgsp3000) submit mgsp3000 mgsp3000 split "1-${N_SPLITS}" "${MEM_MGSP3000}" ;;
     glt)  submit glt glt splitk "1-$(( N_SPLITS * NK ))" "${MEM_GLT}" ;;
     ebcd) submit ebcd ebcd splitk "1-$(( N_SPLITS * NK ))" "${MEM_EBCD}" ;;
-    *) echo "unknown group $G (use fast, mgsp, glt, ebcd)" >&2; exit 1 ;;
+    *) echo "unknown group $G (use fast, mgsp, mgsp3000, glt, ebcd)" >&2; exit 1 ;;
   esac
 done
