@@ -24,11 +24,11 @@ plot_application <- function(drop = NULL, band = c("quantile", "ci")){
   files <- list.files("application/results", pattern = "[.]csv$", recursive = TRUE, full.names = TRUE)
   if(length(files) == 0) stop("no results in application/results")
   ll <- do.call(rbind, lapply(files, read.csv))
-  labels <- c(eb = "EB", bc = "BC", pca = "PCA", rotate = "ROTATE", glt = "GLT", ebcd = "EBCD",
+  labels <- c(eb = "EB", bc = "BC", pca = "PCA", rotate = "ROTATE", glt = "GLT", ebcd = "EBCD", poet = "POET",
               fable = "FABLE", mgsp = "MGSP", mgsp3000 = "MGSP-3000", mgsp5000 = "MGSP-5000", flash = "FLASH")
   ll$Method <- unname(labels[ll$method])
   no_k <- c("FABLE", "MGSP", "MGSP-3000", "MGSP-5000", "FLASH")
-  competitors <- setdiff(c("BC", "PCA", "ROTATE", "GLT", "EBCD", "FABLE", "MGSP", "MGSP-3000", "MGSP-5000", "FLASH"), drop)
+  competitors <- setdiff(c("BC", "PCA", "ROTATE", "GLT", "EBCD", "POET", "FABLE", "MGSP", "MGSP-3000", "MGSP-5000", "FLASH"), drop)
 
   # total test log-likelihood per split, method, K label
   tot <- aggregate(loglik ~ split + Method + k_label + k, data = ll, FUN = sum)

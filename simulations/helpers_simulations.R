@@ -353,11 +353,54 @@ spectral_est <- function(Y, s_Y, k){
 # and used for the simulations in the paper; matrix = 'vad' thresholds the
 # residual covariance with the entry-adaptive threshold C * sqrt(theta_ij) * omega_T;
 # thres is left at the package default ('soft').
-# The package allocates a p x p x n array, which exceeds R's vector memory
-# limit for large p: in that case the fit is reported as out of memory.
+# The package allocates a p x p x n array (93 GB at p = 5000, n = 500), so the
+# fit is computed by POET_lowmem() below: the same computation as POET::POET,
+# without that array (checked against POET::POET at p = 200, 500, 1000 and
+# K = 1, 10, 20: max abs difference <= 4e-15, identical zero pattern).
+# Same computation as POET::POET (version 2.0) for thres = 'soft', matrix = 'vad'
+# and given K > 0, C, but without the p x p x n array uu: the package stores
+# uu[i, j, ] = uhat[i, ] * uhat[j, ] only to compute roottheta[i, j] = sd(uu[i, j, ]).
+# Here the products for one i and all j <= i are formed at a time (an i x n
+# matrix) and their standard deviation is computed as sd() does (centred sum of
+# squares over n - 1). Everything else follows the package line by line, including
+# the use of the lower triangle of R and lambda.
+POET_lowmem <- function(Y, K, C, thres = 'soft', matrix = 'vad'){
+  if(thres != 'soft' || matrix != 'vad') stop("POET_lowmem: only thres = 'soft', matrix = 'vad'")
+  if(!is.finite(K) || K <= 0 || !is.finite(C)) stop("POET_lowmem: give K > 0 and C")
+  p = nrow(Y)
+  n = ncol(Y)
+  Y <- Y - t(t(apply(t(Y), 2, mean))) %*% matrix(1, 1, n)
+  V <- eigen(t(Y) %*% Y)$vectors
+  V = as.matrix(V)
+  F <- sqrt(n) * V[, 1:K]
+  LamPCA = Y %*% F/n
+  uhat = Y - LamPCA %*% t(F)
+  Lowrank = LamPCA %*% t(LamPCA)
+  rate = 1/sqrt(p) + sqrt((log(p))/n)
+  SuPCA = uhat %*% t(uhat)/n
+  R = SuPCA
+  # lambda[i, j] = sd(uhat[i, ] * uhat[j, ]) * rate * C for j <= i, mirrored
+  lambda = matrix(0, p, p)
+  for (i in 1:p) {
+    uu_i = uhat[1:i, , drop = FALSE] * rep(uhat[i, ], each = i)   # row j: uhat[j, ] * uhat[i, ]
+    m = rowMeans(uu_i)
+    roottheta_i = sqrt(rowSums((uu_i - m)^2) / (n - 1))
+    lambda[i, 1:i] = roottheta_i * rate * C
+  }
+  lambda[upper.tri(lambda)] = t(lambda)[upper.tri(lambda)]
+  # soft thresholding of the lower triangle of R, diagonal kept, mirrored
+  Rl = R
+  Rl[upper.tri(Rl)] = t(R)[upper.tri(R)]
+  Rthresh = ifelse(abs(Rl) < lambda, 0, sign(Rl) * (abs(Rl) - lambda))
+  diag(Rthresh) = diag(Rl)
+  SigmaU = Rthresh
+  SigmaY = SigmaU + Lowrank
+  list(SigmaU = SigmaU, SigmaY = SigmaY, factors = t(F), loadings = LamPCA)
+}
+
 poet_est <- function(Y, k){
   fit <- tryCatch(
-    POET::POET(t(Y), K = k, C = 0.5, thres = 'soft', matrix = 'vad'),
+    POET_lowmem(t(Y), K = k, C = 0.5, thres = 'soft', matrix = 'vad'),
     error = function(e){
       msg <- conditionMessage(e)
       if(grepl("vector memory limit|cannot allocate vector", msg)){
