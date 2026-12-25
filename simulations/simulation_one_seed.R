@@ -30,7 +30,7 @@ if(is.na(adapt_to_outcome)) stop("--adapt_to_outcome must be T or F")
 if(is.na(sparse)) stop("--sparse must be T or F")
 if(is.na(seed) || seed < 1) stop("--seed must be a positive integer")
 # --methods: "all" (default) or a list separated by "," or "+", e.g. glt,unalce
-all_methods <- c("fable", "bc", "eb", "rotate", "pca", "flash", "ebcd", "glt", "poet", "unalce", "mgsp")
+all_methods <- c("fable", "bc", "eb", "rotate", "pca", "flash", "ebcd", "glt", "poet", "unalce", "mgsp", "mgsp3000")
 methods <- if(sim_args$methods == "all") all_methods else strsplit(sim_args$methods, "[,+]")[[1]]
 if(length(methods) == 0 || !all(methods %in% all_methods)){
   stop("--methods must be 'all' or a list of: ", paste(all_methods, collapse = ", "))
@@ -69,7 +69,7 @@ test_fable <- "fable" %in% methods; test_barigozzi_cho <- "bc" %in% methods
 test_eigenbayes <- "eb" %in% methods; test_rotate <- "rotate" %in% methods
 test_pca <- "pca" %in% methods; test_glt <- "glt" %in% methods
 test_poet <- "poet" %in% methods; test_unalce <- "unalce" %in% methods
-test_mgsp <- "mgsp" %in% methods
+test_mgsp <- "mgsp" %in% methods; test_mgsp3000 <- "mgsp3000" %in% methods
 test_flash <- "flash" %in% methods; test_ebcd <- "ebcd" %in% methods
 
 k_sqrt_p <- floor(sqrt(p))
@@ -316,6 +316,17 @@ if(test_mgsp){
   res_msgp<-compute_metrics_mgsp(out_msgp, data$Y, compute_coverage_=TRUE,idx_cvg=idx_cvg,idx_fr=idx_fr)
   # k column: posterior mean number of factors (as for GLT)
   save_row("mgsp_k_def", c(res_msgp, msgp_time[3], mean(out_msgp$numFacts)))
+  rm(out_msgp); gc()
+}
+
+if(test_mgsp3000){
+  # MGSP with the shorter chain of the FABLE authors' code: 3,000 iterations,
+  # 1,000 burn-in; everything else as for mgsp above
+  ptm <- proc.time()
+  out_msgp = linearMGSP(X = data$Y, nrun = 3000, burn = 1000, output=c('covMean', 'factSamples', 'sigSamples', 'numFactors'), verbose=T)
+  msgp_time <- proc.time() - ptm
+  res_msgp<-compute_metrics_mgsp(out_msgp, data$Y, compute_coverage_=TRUE,idx_cvg=idx_cvg,idx_fr=idx_fr)
+  save_row("mgsp3000_k_def", c(res_msgp, msgp_time[3], mean(out_msgp$numFacts)))
   rm(out_msgp); gc()
 }
 

@@ -45,6 +45,8 @@ method_label <- function(res_name){
     "PCA"
   } else if(grepl("^fable_", res_name)) {
     "FABLE"
+  } else if(grepl("^mgsp3000_", res_name)) {
+    "MGSP-3000"
   } else if(grepl("^mgsp_", res_name)) {
     "MGSP"
   } else if(grepl("^glt_", res_name)) {
@@ -71,7 +73,7 @@ method_label <- function(res_name){
     'k_def'      = 'adaptive',
     variant
   )
-  label <- if(method %in% c("FABLE","MGSP","UNALCE","FLASH")) method else paste0(method," (",variant_lab,")")
+  label <- if(method %in% c("FABLE","MGSP","MGSP-3000","UNALCE","FLASH")) method else paste0(method," (",variant_lab,")")
   c(method = method, label = label)
 }
 
@@ -83,7 +85,7 @@ label_keep <- c(
   "POET (k)","POET (JIC)", "POET (JIC+10)", "POET (sqrt(p))",
   "GLT (k)","GLT (JIC)", "GLT (JIC+10)", "GLT (sqrt(p))",
   "EBCD (k)","EBCD (JIC)", "EBCD (JIC+10)", "EBCD (sqrt(p))",
-  "UNALCE", "FLASH", "FABLE", "MGSP"
+  "UNALCE", "FLASH", "FABLE", "MGSP", "MGSP-3000"
 )
 
 dir.create("simulations/fig", recursive = TRUE, showWarnings = FALSE)
@@ -108,7 +110,7 @@ for(scenario in scenarios){
     next
   }
   plot_dat <- subset(plot_dat, label %in% label_keep)
-  plot_dat$Method <- factor(plot_dat$Method, levels = c("EB", "BC", "PCA", "ROTATE", "POET", "GLT", "UNALCE", "FLASH", "EBCD", "FABLE", "MGSP"))
+  plot_dat$Method <- factor(plot_dat$Method, levels = c("EB", "BC", "PCA", "ROTATE", "POET", "GLT", "UNALCE", "FLASH", "EBCD", "FABLE", "MGSP", "MGSP-3000"))
   plot_dat$label  <- factor(plot_dat$label, levels = label_keep[label_keep %in% unique(plot_dat$label)])
 
   p1 <- ggplot(plot_dat, aes(x = label, y = value, fill = Method)) +
@@ -154,7 +156,8 @@ for(scenario in scenarios){
       "UNALCE" = "UNALCE",
       "FLASH" = "FLASH",
       "FABLE" = "FABLE",
-      "MGSP"  = "MGSP"
+      "MGSP"  = "MGSP",
+      "MGSP-3000" = "MGSP-3000"
     )) +
     theme(
       axis.title.x = element_text(size = 34, margin = margin(t = 18)),

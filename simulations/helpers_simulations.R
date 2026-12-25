@@ -702,6 +702,8 @@ read_one_res <- function(path){
     "PCA"
   } else if(grepl("^fable_", file)) {
     "FABLE"
+  } else if(grepl("^mgsp3000_", file)) {
+    "MGSP-3000"
   } else if(grepl("^mgsp_", file)) {
     "MGSP"
   } else if(grepl("^glt_", file)) {
@@ -728,7 +730,7 @@ read_one_res <- function(path){
     variant
   )
   
-  label <- if(method %in% c("FABLE","MGSP","UNALCE","FLASH")) method else paste0(method," (",variant_lab,")")  
+  label <- if(method %in% c("FABLE","MGSP","MGSP-3000","UNALCE","FLASH")) method else paste0(method," (",variant_lab,")")  
   data.frame(
     value = vals,
     Method = method,
