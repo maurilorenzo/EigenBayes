@@ -30,7 +30,7 @@ if(is.na(adapt_to_outcome)) stop("--adapt_to_outcome must be T or F")
 if(is.na(sparse)) stop("--sparse must be T or F")
 if(is.na(seed) || seed < 1) stop("--seed must be a positive integer")
 # --methods: "all" (default) or a list separated by "," or "+", e.g. glt,unalce
-all_methods <- c("fable", "bc", "eb", "rotate", "pca", "flash", "ebcd", "glt", "poet", "unalce", "mgsp", "mgsp3000")
+all_methods <- c("fable", "bc", "eb", "rotate", "pca", "flash", "ebcd", "glt", "poet", "unalce", "mgsp", "mgsp3000", "poetdd")
 methods <- if(sim_args$methods == "all") all_methods else strsplit(sim_args$methods, "[,+]")[[1]]
 if(length(methods) == 0 || !all(methods %in% all_methods)){
   stop("--methods must be 'all' or a list of: ", paste(all_methods, collapse = ", "))
@@ -68,7 +68,7 @@ subsample_index<- 1:100
 test_fable <- "fable" %in% methods; test_barigozzi_cho <- "bc" %in% methods
 test_eigenbayes <- "eb" %in% methods; test_rotate <- "rotate" %in% methods
 test_pca <- "pca" %in% methods; test_glt <- "glt" %in% methods
-test_poet <- "poet" %in% methods; test_unalce <- "unalce" %in% methods
+test_poet <- "poet" %in% methods; test_poetdd <- "poetdd" %in% methods; test_unalce <- "unalce" %in% methods
 test_mgsp <- "mgsp" %in% methods; test_mgsp3000 <- "mgsp3000" %in% methods
 test_flash <- "flash" %in% methods; test_ebcd <- "ebcd" %in% methods
 
@@ -121,7 +121,7 @@ if(test_fable){
                             fable_time[3], fable_est$estRank))
   k_jic <- fable_est$estRank
   rm(fable_est)
-} else if(test_barigozzi_cho || test_eigenbayes || test_rotate || test_pca || test_glt || test_poet || test_ebcd){
+} else if(test_barigozzi_cho || test_eigenbayes || test_rotate || test_pca || test_glt || test_poet || test_poetdd || test_ebcd){
   # FABLE not selected: its point estimate is still computed, only to obtain
   # k_jic (as above); no FABLE result is saved
   k_jic <- FABLEPosteriorMean_2(data$Y)$estRank
@@ -355,6 +355,39 @@ if(test_poet){
   poet_fit <- poet_est(data$Y, k_sqrt_p)
   poet_time <- proc.time() - ptm
   save_row("poet_k_sqrt_p", c(compute_metrics_poet(poet_fit, idx_fr=idx_fr), poet_time[3], k_sqrt_p))
+  rm(poet_fit); gc()
+}
+
+if(test_poetdd){
+  # POET with the package's data-driven C = POETCmin + 0.1 (smallest C giving a
+  # positive definite residual covariance, + 0.1); K as for the other methods
+  # true k
+  ptm <- proc.time()
+  poet_fit <- poet_est(data$Y, k, C = -Inf)
+  print(paste0('POET data-driven C (K = ', k, '): ', poet_fit$C))
+  poet_time <- proc.time() - ptm
+  save_row("poetdd_true_k", c(compute_metrics_poet(poet_fit, idx_fr=idx_fr), poet_time[3], k))
+  rm(poet_fit); gc()
+  # k_hat jic
+  ptm <- proc.time()
+  poet_fit <- poet_est(data$Y, k_jic, C = -Inf)
+  print(paste0('POET data-driven C (K = ', k_jic, '): ', poet_fit$C))
+  poet_time <- proc.time() - ptm
+  save_row("poetdd_k_jic", c(compute_metrics_poet(poet_fit, idx_fr=idx_fr), poet_time[3], k_jic))
+  rm(poet_fit); gc()
+  # k_hat jic + 10
+  ptm <- proc.time()
+  poet_fit <- poet_est(data$Y, k_jic + 10, C = -Inf)
+  print(paste0('POET data-driven C (K = ', k_jic + 10, '): ', poet_fit$C))
+  poet_time <- proc.time() - ptm
+  save_row("poetdd_k_jic_over", c(compute_metrics_poet(poet_fit, idx_fr=idx_fr), poet_time[3], k_jic + 10))
+  rm(poet_fit); gc()
+  # k sqrt p
+  ptm <- proc.time()
+  poet_fit <- poet_est(data$Y, k_sqrt_p, C = -Inf)
+  print(paste0('POET data-driven C (K = ', k_sqrt_p, '): ', poet_fit$C))
+  poet_time <- proc.time() - ptm
+  save_row("poetdd_k_sqrt_p", c(compute_metrics_poet(poet_fit, idx_fr=idx_fr), poet_time[3], k_sqrt_p))
   rm(poet_fit); gc()
 }
 

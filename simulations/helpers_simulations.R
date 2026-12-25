@@ -358,7 +358,7 @@ spectral_est <- function(Y, s_Y, k){
 # without that array (checked against POET::POET at p = 200, 500, 1000 and
 # K = 1, 10, 20: max abs difference <= 4e-15, identical zero pattern).
 # Same computation as POET::POET (version 2.0) for thres = 'soft', matrix = 'vad'
-# and given K > 0, C, but without the p x p x n array uu: the package stores
+# and given K > 0, C (or C = -Inf, as in the package), but without the p x p x n array uu: the package stores
 # uu[i, j, ] = uhat[i, ] * uhat[j, ] only to compute roottheta[i, j] = sd(uu[i, j, ]).
 # Here the products for one i and all j <= i are formed at a time (an i x n
 # matrix) and their standard deviation is computed as sd() does (centred sum of
@@ -366,7 +366,8 @@ spectral_est <- function(Y, s_Y, k){
 # the use of the lower triangle of R and lambda.
 POET_lowmem <- function(Y, K, C, thres = 'soft', matrix = 'vad'){
   if(thres != 'soft' || matrix != 'vad') stop("POET_lowmem: only thres = 'soft', matrix = 'vad'")
-  if(!is.finite(K) || K <= 0 || !is.finite(C)) stop("POET_lowmem: give K > 0 and C")
+  # C = -Inf: data-driven C of the package, POETCmin + 0.1 (see POETCmin_lowmem)
+  if(!is.finite(K) || K <= 0 || is.na(C) || C == Inf) stop("POET_lowmem: give K > 0 and a C (or C = -Inf)")
   p = nrow(Y)
   n = ncol(Y)
   Y <- Y - t(t(apply(t(Y), 2, mean))) %*% matrix(1, 1, n)
@@ -379,6 +380,10 @@ POET_lowmem <- function(Y, K, C, thres = 'soft', matrix = 'vad'){
   rate = 1/sqrt(p) + sqrt((log(p))/n)
   SuPCA = uhat %*% t(uhat)/n
   R = SuPCA
+  if (C == -Inf) {
+    C1 = POETCmin_lowmem(Y, K, thres, matrix)
+    C = C1 + 0.1
+  }
   # lambda[i, j] = sd(uhat[i, ] * uhat[j, ]) * rate * C for j <= i, mirrored
   lambda = matrix(0, p, p)
   for (i in 1:p) {
@@ -395,12 +400,40 @@ POET_lowmem <- function(Y, K, C, thres = 'soft', matrix = 'vad'){
   diag(Rthresh) = diag(Rl)
   SigmaU = Rthresh
   SigmaY = SigmaU + Lowrank
-  list(SigmaU = SigmaU, SigmaY = SigmaY, factors = t(F), loadings = LamPCA)
+  # C is returned as well (the package does not), to record the data-driven value
+  list(SigmaU = SigmaU, SigmaY = SigmaY, factors = t(F), loadings = LamPCA, C = C)
 }
 
-poet_est <- function(Y, k){
+# POET::POETCmin (version 2.0) with POET replaced by POET_lowmem: the smallest C
+# for which the thresholded residual covariance SigmaU is positive definite, found
+# by uniroot on (-50, 50) of its minimum eigenvalue; 0 if no sign change.
+POETCmin_lowmem <- function(Y, K, thres, matrix){
+  p = nrow(Y)
+  n = ncol(Y)
+  mineig <- function(Y, K, C, thres, matrix) {
+    SigmaU = POET_lowmem(Y, K, C, thres, matrix)$SigmaU
+    f = min(eigen(SigmaU)$values)
+    result <- c(f)
+    return(result)
+  }
+  f <- function(x) mineig(Y, K, x, thres, matrix)
+  if (f(50) * f(-50) < 0) {
+    r <- uniroot(f, c(-50, 50), tol = 0.001)
+    result <- max(0, c(r)$root)
+    return(result)
+  }
+  else {
+    C = 0
+    result <- C
+    return(result)
+  }
+}
+
+# C = 0.5 (default here, POET paper) or C = -Inf for the package's data-driven
+# choice C = POETCmin + 0.1 (smallest C giving a positive definite SigmaU, + 0.1)
+poet_est <- function(Y, k, C = 0.5){
   fit <- tryCatch(
-    POET_lowmem(t(Y), K = k, C = 0.5, thres = 'soft', matrix = 'vad'),
+    POET_lowmem(t(Y), K = k, C = C, thres = 'soft', matrix = 'vad'),
     error = function(e){
       msg <- conditionMessage(e)
       if(grepl("vector memory limit|cannot allocate vector", msg)){
@@ -708,6 +741,8 @@ read_one_res <- function(path){
     "MGSP"
   } else if(grepl("^glt_", file)) {
     "GLT"
+  } else if(grepl("^poetdd_", file)) {
+    "POET-DD"
   } else if(grepl("^poet_", file)) {
     "POET"
   } else if(grepl("^unalce_", file)) {

@@ -7,22 +7,23 @@
 #   mgsp3000   one job per split (3,000 iterations / 1,000 burn-in)
 #   mgsp5000   one job per split (5,000 iterations / 2,500 burn-in)
 #   glt    one job per split and per K label
-#   poet   one job per split (all K labels)
+#   poet   one job per split (all K labels), C = 0.5
+#   poetdd one job per split and per K label, data-driven C (POETCmin + 0.1)
 #   ebcd   one job per split and per K label
 #
 # Options through environment variables, e.g.
 #   GROUPS_RUN=glt,ebcd N_SPLITS=50 MAX_PARALLEL=100 bash application/run_all_application.sh
-#   GROUPS_RUN    which of fast,mgsp,mgsp3000,mgsp5000,glt,ebcd,poet to submit (default all seven)
+#   GROUPS_RUN    which of fast,mgsp,mgsp3000,mgsp5000,glt,ebcd,poet,poetdd to submit (default all eight)
 #   N_SPLITS      number of random splits (default 50)
-#   K_LABELS      K labels for eb, bc, pca, rotate, glt, ebcd, poet
+#   K_LABELS      K labels for eb, bc, pca, rotate, glt, ebcd, poet, poetdd
 #                 (default k40,...,k160,jic10,sqrtp)
 #   MAX_PARALLEL  if set, at most this many tasks of one array run at once
-#   MEM_FAST, MEM_MGSP, MEM_MGSP3000, MEM_MGSP5000, MEM_GLT, MEM_EBCD, MEM_POET   memory per job
-#                 (default 32G, 32G, 8G, 8G, 96G, 32G, 16G; MGSP peaked at 2.2 GB on split 1)
+#   MEM_FAST, MEM_MGSP, MEM_MGSP3000, MEM_MGSP5000, MEM_GLT, MEM_EBCD, MEM_POET, MEM_POETDD   memory per job
+#                 (default 32G, 32G, 8G, 8G, 96G, 32G, 16G, 16G; MGSP peaked at 2.2 GB on split 1)
 
 set -euo pipefail
 
-GROUPS_RUN=${GROUPS_RUN:-fast,mgsp,mgsp3000,mgsp5000,glt,ebcd,poet}
+GROUPS_RUN=${GROUPS_RUN:-fast,mgsp,mgsp3000,mgsp5000,glt,ebcd,poet,poetdd}
 N_SPLITS=${N_SPLITS:-50}
 K_LABELS=${K_LABELS:-k40,k50,k60,k70,k80,k90,k100,k110,k120,k130,k140,k150,k160,jic10,sqrtp}
 MAX_PARALLEL=${MAX_PARALLEL:-}
@@ -33,6 +34,7 @@ MEM_MGSP5000=${MEM_MGSP5000:-8G}
 MEM_GLT=${MEM_GLT:-96G}
 MEM_EBCD=${MEM_EBCD:-32G}
 MEM_POET=${MEM_POET:-16G}
+MEM_POETDD=${MEM_POETDD:-16G}
 
 if [ ! -f application/run_application.sh ]; then
   echo "Run this from the project root (application/run_application.sh not found in $(pwd))" >&2
@@ -61,6 +63,7 @@ for G in ${GROUPS_RUN//,/ }; do
     glt)  submit glt glt splitk "1-$(( N_SPLITS * NK ))" "${MEM_GLT}" ;;
     ebcd) submit ebcd ebcd splitk "1-$(( N_SPLITS * NK ))" "${MEM_EBCD}" ;;
     poet) submit poet poet split "1-${N_SPLITS}" "${MEM_POET}" ;;
-    *) echo "unknown group $G (use fast, mgsp, mgsp3000, mgsp5000, glt, ebcd, poet)" >&2; exit 1 ;;
+    poetdd) submit poetdd poetdd splitk "1-$(( N_SPLITS * NK ))" "${MEM_POETDD}" ;;
+    *) echo "unknown group $G (use fast, mgsp, mgsp3000, mgsp5000, glt, ebcd, poet, poetdd)" >&2; exit 1 ;;
   esac
 done

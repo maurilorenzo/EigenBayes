@@ -51,6 +51,8 @@ method_label <- function(res_name){
     "MGSP"
   } else if(grepl("^glt_", res_name)) {
     "GLT"
+  } else if(grepl("^poetdd_", res_name)) {
+    "POET-DD"
   } else if(grepl("^poet_", res_name)) {
     "POET"
   } else if(grepl("^unalce_", res_name)) {
@@ -83,6 +85,7 @@ label_keep <- c(
   "PCA (k)","PCA (JIC)", "PCA (JIC+10)", "PCA (sqrt(p))",
   "ROTATE (k)","ROTATE (JIC)", "ROTATE (JIC+10)", "ROTATE (sqrt(p))",
   "POET (k)","POET (JIC)", "POET (JIC+10)", "POET (sqrt(p))",
+  "POET-DD (k)","POET-DD (JIC)", "POET-DD (JIC+10)", "POET-DD (sqrt(p))",
   "GLT (k)","GLT (JIC)", "GLT (JIC+10)", "GLT (sqrt(p))",
   "EBCD (k)","EBCD (JIC)", "EBCD (JIC+10)", "EBCD (sqrt(p))",
   "UNALCE", "FLASH", "FABLE", "MGSP", "MGSP-3000"
@@ -110,7 +113,7 @@ for(scenario in scenarios){
     next
   }
   plot_dat <- subset(plot_dat, label %in% label_keep)
-  plot_dat$Method <- factor(plot_dat$Method, levels = c("EB", "BC", "PCA", "ROTATE", "POET", "GLT", "UNALCE", "FLASH", "EBCD", "FABLE", "MGSP", "MGSP-3000"))
+  plot_dat$Method <- factor(plot_dat$Method, levels = c("EB", "BC", "PCA", "ROTATE", "POET", "POET-DD", "GLT", "UNALCE", "FLASH", "EBCD", "FABLE", "MGSP", "MGSP-3000"))
   plot_dat$label  <- factor(plot_dat$label, levels = label_keep[label_keep %in% unique(plot_dat$label)])
 
   p1 <- ggplot(plot_dat, aes(x = label, y = value, fill = Method)) +
@@ -142,6 +145,11 @@ for(scenario in scenarios){
       "POET (JIC)" = "POET (JIC)",
       "POET (JIC+10)" = "POET (JIC+10)",
       "POET (sqrt(p))" = expression(POET~"("~sqrt(p)~")"),
+
+      "POET-DD (k)" = "POET-DD (k)",
+      "POET-DD (JIC)" = "POET-DD (JIC)",
+      "POET-DD (JIC+10)" = "POET-DD (JIC+10)",
+      "POET-DD (sqrt(p))" = expression("POET-DD"~"("~sqrt(p)~")"),
 
       "GLT (k)" = "GLT (k)",
       "GLT (JIC)" = "GLT (JIC)",

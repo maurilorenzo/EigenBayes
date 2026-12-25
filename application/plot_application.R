@@ -8,6 +8,8 @@ library(ggplot2)
 #   source("application/plot_application.R")
 #   res <- plot_application()                    # both panels, shown and saved in application/fig
 #   res <- plot_application(drop = "GLT")        # without some competitors
+#   res <- plot_application(drop = "POET")       # POET (C = 0.5) is not positive definite: log-lik -Inf;
+#                                                # POET-DD = data-driven C (POETCmin + 0.1)
 #   res <- plot_application(drop = c("MGSP-3000", "MGSP-5000"))
 #     MGSP = 10,000 / 6,000 chain, MGSP-3000 = 3,000 / 1,000, MGSP-5000 = 5,000 / 2,500
 #   res <- plot_application(band = "ci")         # band = mean +/- t_{0.975} sd / sqrt(splits)
@@ -24,11 +26,11 @@ plot_application <- function(drop = NULL, band = c("quantile", "ci")){
   files <- list.files("application/results", pattern = "[.]csv$", recursive = TRUE, full.names = TRUE)
   if(length(files) == 0) stop("no results in application/results")
   ll <- do.call(rbind, lapply(files, read.csv))
-  labels <- c(eb = "EB", bc = "BC", pca = "PCA", rotate = "ROTATE", glt = "GLT", ebcd = "EBCD", poet = "POET",
+  labels <- c(eb = "EB", bc = "BC", pca = "PCA", rotate = "ROTATE", glt = "GLT", ebcd = "EBCD", poet = "POET", poetdd = "POET-DD",
               fable = "FABLE", mgsp = "MGSP", mgsp3000 = "MGSP-3000", mgsp5000 = "MGSP-5000", flash = "FLASH")
   ll$Method <- unname(labels[ll$method])
   no_k <- c("FABLE", "MGSP", "MGSP-3000", "MGSP-5000", "FLASH")
-  competitors <- setdiff(c("BC", "PCA", "ROTATE", "GLT", "EBCD", "POET", "FABLE", "MGSP", "MGSP-3000", "MGSP-5000", "FLASH"), drop)
+  competitors <- setdiff(c("BC", "PCA", "ROTATE", "GLT", "EBCD", "POET", "POET-DD", "FABLE", "MGSP", "MGSP-3000", "MGSP-5000", "FLASH"), drop)
 
   # total test log-likelihood per split, method, K label
   tot <- aggregate(loglik ~ split + Method + k_label + k, data = ll, FUN = sum)

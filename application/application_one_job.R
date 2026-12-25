@@ -8,11 +8,11 @@ source('simulations/helpers_simulations.R')
 #   Rscript application/application_one_job.R --split=3 --methods=glt --k=k120
 #
 # --split    split id (1-50); the test set is sample(1:n, floor(0.2 n)) after set.seed(split)
-# --methods  "all" or a list of: eb, bc, pca, rotate, glt, ebcd, poet (need a number of
+# --methods  "all" or a list of: eb, bc, pca, rotate, glt, ebcd, poet, poetdd (need a number of
 #            factors) and fable, flash, mgsp, mgsp3000, mgsp5000 (choose it themselves);
 #            mgsp = 10,000 iterations / 6,000 burn-in, mgsp3000 = 3,000 / 1,000,
 #            mgsp5000 = 5,000 / 2,500
-# --k        number of factors for eb, bc, pca, rotate, glt, ebcd, poet: "all" or a list of
+# --k        number of factors for eb, bc, pca, rotate, glt, ebcd, poet, poetdd: "all" or a list of
 #            k40, k50, ..., k160 (the grid of the paper), jic10 (k_jic + 10, with
 #            k_jic the FABLE rank estimate on the training data) and sqrtp (floor(sqrt(p)))
 #
@@ -34,10 +34,10 @@ for(a in commandArgs(trailingOnly = TRUE)){
 split_id <- as.integer(app_args$split)
 if(is.na(split_id) || split_id < 1) stop("--split must be a positive integer")
 
-k_methods <- c("eb", "bc", "pca", "rotate", "glt", "ebcd", "poet")
+k_methods <- c("eb", "bc", "pca", "rotate", "glt", "ebcd", "poet", "poetdd")
 default_methods <- c("fable", "flash", "mgsp", "mgsp3000", "mgsp5000")
-# poet last, so that the seeds of the other methods (fit_seed) are unchanged
-all_methods <- c(setdiff(k_methods, "poet"), default_methods, "poet")
+# poet and poetdd last, so that the seeds of the other methods (fit_seed) are unchanged
+all_methods <- c(setdiff(k_methods, c("poet", "poetdd")), default_methods, "poet", "poetdd")
 methods <- if(app_args$methods == "all") all_methods else strsplit(app_args$methods, "[,+]")[[1]]
 if(length(methods) == 0 || !all(methods %in% all_methods)){
   stop("--methods must be 'all' or a list of: ", paste(all_methods, collapse = ", "))
@@ -167,6 +167,15 @@ for(label in k_labels){
     # as in the simulations: C = 0.5, soft thresholding, matrix = 'vad'
     fit <- poet_est(Y_train, k)
     if(isTRUE(fit$out_of_memory)) stop(fit$message)
+    list(Sigma = fit$SigmaY, k = k)
+  })
+
+  if("poetdd" %in% methods) fit_and_save("poetdd", label, k, function(){
+    # POET with the package's data-driven C = POETCmin + 0.1 (smallest C giving a
+    # positive definite residual covariance, + 0.1); otherwise as poet
+    fit <- poet_est(Y_train, k, C = -Inf)
+    if(isTRUE(fit$out_of_memory)) stop(fit$message)
+    print(paste0("POET data-driven C (K = ", k, "): ", fit$C))
     list(Sigma = fit$SigmaY, k = k)
   })
 }
