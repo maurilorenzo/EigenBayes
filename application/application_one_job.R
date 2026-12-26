@@ -164,9 +164,12 @@ for(label in k_labels){
   })
 
   if("poet" %in% methods) fit_and_save("poet", label, k, function(){
-    # as in the simulations: C = 0.5, soft thresholding, matrix = 'vad'
-    fit <- poet_est(Y_train, k)
+    # as in the simulations: C = 0.5, soft thresholding, matrix = 'vad'; if the
+    # estimated covariance is not positive definite, refit with the package's
+    # data-driven C = POETCmin + 0.1 (C_min computed by POETCmin_fast)
+    fit <- poet_est(Y_train, k, C = 0.5, pd_fallback = TRUE)
     if(isTRUE(fit$out_of_memory)) stop(fit$message)
+    print(paste0("POET (K = ", k, "): C = 0.5 positive definite: ", fit$pd_initial, ", C used = ", fit$C))
     list(Sigma = fit$SigmaY, k = k)
   })
 

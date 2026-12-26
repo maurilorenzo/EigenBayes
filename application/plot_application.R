@@ -8,8 +8,8 @@ library(ggplot2)
 #   source("application/plot_application.R")
 #   res <- plot_application()                    # both panels, shown and saved in application/fig
 #   res <- plot_application(drop = "GLT")        # without some competitors
-#   res <- plot_application(drop = "POET")       # POET (C = 0.5) is not positive definite: log-lik -Inf;
-#                                                # POET-DD = data-driven C (POETCmin + 0.1)
+#   POET: C = 0.5, or the data-driven C (POETCmin + 0.1) when C = 0.5 is not positive definite;
+#   POET-DD: always the data-driven C
 #   res <- plot_application(drop = c("MGSP-3000", "MGSP-5000"))
 #     MGSP = 10,000 / 6,000 chain, MGSP-3000 = 3,000 / 1,000, MGSP-5000 = 5,000 / 2,500
 #   res <- plot_application(band = "ci")         # band = mean +/- t_{0.975} sd / sqrt(splits)

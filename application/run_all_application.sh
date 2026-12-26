@@ -7,7 +7,8 @@
 #   mgsp3000   one job per split (3,000 iterations / 1,000 burn-in)
 #   mgsp5000   one job per split (5,000 iterations / 2,500 burn-in)
 #   glt    one job per split and per K label
-#   poet   one job per split (all K labels), C = 0.5
+#   poet   one job per split and per K label: C = 0.5, or the data-driven C
+#          (POETCmin + 0.1) if the C = 0.5 covariance is not positive definite
 #   poetdd one job per split and per K label, data-driven C (POETCmin + 0.1)
 #   ebcd   one job per split and per K label
 #
@@ -62,7 +63,7 @@ for G in ${GROUPS_RUN//,/ }; do
     mgsp5000) submit mgsp5000 mgsp5000 split "1-${N_SPLITS}" "${MEM_MGSP5000}" ;;
     glt)  submit glt glt splitk "1-$(( N_SPLITS * NK ))" "${MEM_GLT}" ;;
     ebcd) submit ebcd ebcd splitk "1-$(( N_SPLITS * NK ))" "${MEM_EBCD}" ;;
-    poet) submit poet poet split "1-${N_SPLITS}" "${MEM_POET}" ;;
+    poet) submit poet poet splitk "1-$(( N_SPLITS * NK ))" "${MEM_POET}" ;;
     poetdd) submit poetdd poetdd splitk "1-$(( N_SPLITS * NK ))" "${MEM_POETDD}" ;;
     *) echo "unknown group $G (use fast, mgsp, mgsp3000, mgsp5000, glt, ebcd, poet, poetdd)" >&2; exit 1 ;;
   esac

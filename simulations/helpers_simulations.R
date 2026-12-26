@@ -364,7 +364,10 @@ spectral_est <- function(Y, s_Y, k){
 # matrix) and their standard deviation is computed as sd() does (centred sum of
 # squares over n - 1). Everything else follows the package line by line, including
 # the use of the lower triangle of R and lambda.
-POET_lowmem <- function(Y, K, C, thres = 'soft', matrix = 'vad'){
+# cmin: how C_min is computed when C = -Inf: "package" (POETCmin_lowmem, as POET::POETCmin)
+# or "fast" (POETCmin_fast: same SigmaU(C) at each step, eigenvalues only)
+POET_lowmem <- function(Y, K, C, thres = 'soft', matrix = 'vad', cmin = c('package', 'fast')){
+  cmin <- match.arg(cmin)
   if(thres != 'soft' || matrix != 'vad') stop("POET_lowmem: only thres = 'soft', matrix = 'vad'")
   # C = -Inf: data-driven C of the package, POETCmin + 0.1 (see POETCmin_lowmem)
   if(!is.finite(K) || K <= 0 || is.na(C) || C == Inf) stop("POET_lowmem: give K > 0 and a C (or C = -Inf)")
@@ -381,7 +384,7 @@ POET_lowmem <- function(Y, K, C, thres = 'soft', matrix = 'vad'){
   SuPCA = uhat %*% t(uhat)/n
   R = SuPCA
   if (C == -Inf) {
-    C1 = POETCmin_lowmem(Y, K, thres, matrix)
+    C1 = if (cmin == 'package') POETCmin_lowmem(Y, K, thres, matrix) else POETCmin_fast(Y, K, thres, matrix)
     C = C1 + 0.1
   }
   # lambda[i, j] = sd(uhat[i, ] * uhat[j, ]) * rate * C for j <= i, mirrored
@@ -429,11 +432,79 @@ POETCmin_lowmem <- function(Y, K, thres, matrix){
   }
 }
 
+# POETCmin_lowmem with the same result, computed faster: everything in a POET fit
+# that does not depend on C (centring, PCA, residuals, R, sd(uhat[i, ] * uhat[j, ]))
+# is computed once, exactly as POET_lowmem computes it, and at each C only the
+# thresholding is redone, so SigmaU(C) is the same as in POETCmin_lowmem; its
+# minimum eigenvalue is computed with eigen(symmetric = TRUE, only.values = TRUE)
+# (POET::POETCmin calls eigen(SigmaU), which also computes the eigenvectors).
+POETCmin_fast <- function(Y, K, thres, matrix){
+  if(thres != 'soft' || matrix != 'vad') stop("POETCmin_fast: only thres = 'soft', matrix = 'vad'")
+  # as in POET_lowmem(Y, K, C) (which POETCmin_lowmem calls for each C)
+  p = nrow(Y)
+  n = ncol(Y)
+  Y <- Y - t(t(apply(t(Y), 2, mean))) %*% matrix(1, 1, n)
+  V <- eigen(t(Y) %*% Y)$vectors
+  V = as.matrix(V)
+  F <- sqrt(n) * V[, 1:K]
+  LamPCA = Y %*% F/n
+  uhat = Y - LamPCA %*% t(F)
+  rate = 1/sqrt(p) + sqrt((log(p))/n)
+  SuPCA = uhat %*% t(uhat)/n
+  R = SuPCA
+  roottheta = matrix(0, p, p)
+  for (i in 1:p) {
+    uu_i = uhat[1:i, , drop = FALSE] * rep(uhat[i, ], each = i)
+    m = rowMeans(uu_i)
+    roottheta[i, 1:i] = sqrt(rowSums((uu_i - m)^2) / (n - 1))
+  }
+  Rl = R
+  Rl[upper.tri(Rl)] = t(R)[upper.tri(R)]
+  low = lower.tri(roottheta, diag = TRUE)
+  rm(Y, V, F, LamPCA, uhat, SuPCA, R); invisible(gc())
+  SigmaU_C <- function(C){
+    lambda = matrix(0, p, p)
+    lambda[low] = roottheta[low] * rate * C
+    lambda[upper.tri(lambda)] = t(lambda)[upper.tri(lambda)]
+    Rthresh = ifelse(abs(Rl) < lambda, 0, sign(Rl) * (abs(Rl) - lambda))
+    diag(Rthresh) = diag(Rl)
+    Rthresh
+  }
+  # from here as POET::POETCmin
+  f <- function(x) min(eigen(SigmaU_C(x), symmetric = TRUE, only.values = TRUE)$values)
+  if (f(50) * f(-50) < 0) {
+    r <- uniroot(f, c(-50, 50), tol = 0.001)
+    result <- max(0, c(r)$root)
+    return(result)
+  }
+  else {
+    C = 0
+    result <- C
+    return(result)
+  }
+}
+
 # C = 0.5 (default here, POET paper) or C = -Inf for the package's data-driven
-# choice C = POETCmin + 0.1 (smallest C giving a positive definite SigmaU, + 0.1)
-poet_est <- function(Y, k, C = 0.5){
+# choice C = POETCmin + 0.1 (smallest C giving a positive definite SigmaU, + 0.1).
+# pd_fallback = TRUE: fit with C; if SigmaY is not positive definite (chol fails,
+# as in mvtnorm::dmvnorm), refit with the data-driven C (C_min from POETCmin_fast).
+poet_est <- function(Y, k, C = 0.5, cmin = c('package', 'fast'), pd_fallback = FALSE){
+  cmin <- match.arg(cmin)
+  if(pd_fallback){
+    fit <- poet_est(Y, k, C = C, cmin = cmin)
+    if(isTRUE(fit$out_of_memory)) return(fit)
+    pd <- !inherits(tryCatch(chol(fit$SigmaY), error = function(e) e), "error")
+    fit$C_initial <- C
+    fit$pd_initial <- pd
+    if(pd) return(fit)
+    print(paste0('POET (K = ', k, ', C = ', C, '): covariance not positive definite, refit with the data-driven C'))
+    fit <- poet_est(Y, k, C = -Inf, cmin = 'fast')
+    fit$C_initial <- C
+    fit$pd_initial <- FALSE
+    return(fit)
+  }
   fit <- tryCatch(
-    POET_lowmem(t(Y), K = k, C = C, thres = 'soft', matrix = 'vad'),
+    POET_lowmem(t(Y), K = k, C = C, thres = 'soft', matrix = 'vad', cmin = cmin),
     error = function(e){
       msg <- conditionMessage(e)
       if(grepl("vector memory limit|cannot allocate vector", msg)){
