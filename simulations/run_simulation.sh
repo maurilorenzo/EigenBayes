@@ -62,17 +62,19 @@ export MKL_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}
 ARGS="--scenario=${SCENARIO} --adapt_to_outcome=${ADAPT} --sparse=${SPARSE}"
 # methods for the one-seed script: all (default) or e.g. METHODS=glt,unalce
 METHODS=${METHODS:-all}
-echo "$(date) host=$(hostname) scenario=${SCENARIO} adapt_to_outcome=${ADAPT} sparse=${SPARSE} seed=${SEED} methods=${METHODS:-all}"
+# serial dependence (one-seed and combine scripts): none (default), factors or errors
+SERIAL=${SERIAL:-none}
+echo "$(date) host=$(hostname) scenario=${SCENARIO} adapt_to_outcome=${ADAPT} sparse=${SPARSE} seed=${SEED} methods=${METHODS:-all} serial=${SERIAL}"
 
 case "$SEED" in
   all)
     Rscript simulations/simulations.R ${ARGS}
     ;;
   combine)
-    Rscript simulations/combine_seeds.R ${ARGS} --n_sim=${N_SIM}
+    Rscript simulations/combine_seeds.R ${ARGS} --n_sim=${N_SIM} --serial=${SERIAL}
     ;;
   *)
-    Rscript simulations/simulation_one_seed.R ${ARGS} --seed=${SEED} --methods=${METHODS}
+    Rscript simulations/simulation_one_seed.R ${ARGS} --seed=${SEED} --methods=${METHODS} --serial=${SERIAL}
     ;;
 esac
 status=$?

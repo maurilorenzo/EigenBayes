@@ -69,6 +69,33 @@ gen_factor_data <- function(n = 300, p = 200, r=10,
 }
 
 
+# Serial dependence (EigenBayes_weak_dependence_simulation.md): rows of Y as a
+# time series, with AR(1) factors (coefficient a) and AR(1) errors (coefficient
+# b), each standardized so that Cov(y_t) = Lambda0 Lambda0' + diag(sigmas_sq) for
+# every t; the first row is drawn from the stationary distribution.
+# sigmas_sq: residual variances (length p).
+simulate_ar1_factors <- function(Lambda0, sigmas_sq, n, a = 0.5, b = 0.5) {
+  p <- nrow(Lambda0)
+  k <- ncol(Lambda0)
+  stopifnot(n >= 1, n == floor(n), length(sigmas_sq) == p,
+            all(is.finite(sigmas_sq) & sigmas_sq > 0), abs(a) < 1, abs(b) < 1)
+
+  draw_ar1 <- function(d, rho) {
+    draws <- matrix(rnorm(n * d), nrow = n, ncol = d)
+    innovation_sd <- sqrt(1 - rho^2)
+    for (t in seq_len(n - 1L) + 1L) {
+      draws[t, ] <- rho * draws[t - 1L, ] + innovation_sd * draws[t, ]
+    }
+    draws
+  }
+
+  factors <- draw_ar1(k, a)
+  errors <- sweep(draw_ar1(p, b), 2L, sqrt(sigmas_sq), FUN = "*")
+  Y <- tcrossprod(factors, Lambda0) + errors
+
+  list(Y = Y, factors = factors, errors = errors)
+}
+
 gen_factor_data_supp <- function(
     n = 300, p = 200, r=10, psi_min = 0.5, psi_max = 1.5,
     loading_scales = rep(1, 10), pi_sparsity=0.5, u_lim=1) {

@@ -12,12 +12,12 @@ source('simulations/helpers_simulations.R')
 #   simulations/<scenario folder>/seeds/<result name>_seed<seed>.csv
 # Use simulations/combine_seeds.R to merge them into the files simulations.R writes.
 
-sim_defaults <- list(scenario = "1", adapt_to_outcome = "F", sparse = "F", seed = "1", methods = "all")
+sim_defaults <- list(scenario = "1", adapt_to_outcome = "F", sparse = "F", seed = "1", methods = "all", serial = "none")
 sim_args <- sim_defaults
 for(a in commandArgs(trailingOnly = TRUE)){
   kv <- regmatches(a, regexec("^--([^=]+)=(.*)$", a))[[1]]
   if(length(kv) != 3 || !(kv[2] %in% names(sim_defaults))){
-    stop("Unknown argument '", a, "'. Use --scenario=, --adapt_to_outcome=, --sparse=, --seed=, --methods=")
+    stop("Unknown argument '", a, "'. Use --scenario=, --adapt_to_outcome=, --sparse=, --seed=, --methods=, --serial=")
   }
   sim_args[[kv[2]]] <- kv[3]
 }
@@ -29,6 +29,13 @@ if(is.na(scenario) || !(scenario %in% 1:4)) stop("--scenario must be 1, 2, 3 or 
 if(is.na(adapt_to_outcome)) stop("--adapt_to_outcome must be T or F")
 if(is.na(sparse)) stop("--sparse must be T or F")
 if(is.na(seed) || seed < 1) stop("--seed must be a positive integer")
+# --serial: "none" (iid rows, default), "factors" (AR(1) factors, a = 0.5, b = 0) or
+# "errors" (AR(1) errors, a = 0, b = 0.5); only with adapt_to_outcome = F, sparse = F.
+# Loadings and residual variances are those of the iid setting with the same seed.
+serial <- sim_args$serial
+if(!(serial %in% c("none", "factors", "errors"))) stop("--serial must be none, factors or errors")
+if(serial != "none" && (adapt_to_outcome || sparse)) stop("--serial needs --adapt_to_outcome=F --sparse=F")
+ar_coef <- switch(serial, none = c(a = 0, b = 0), factors = c(a = 0.5, b = 0), errors = c(a = 0, b = 0.5))
 # --methods: "all" (default) or a list separated by "," or "+", e.g. glt,unalce
 all_methods <- c("fable", "bc", "eb", "rotate", "pca", "flash", "ebcd", "glt", "poet", "unalce", "mgsp", "mgsp3000", "poetdd")
 methods <- if(sim_args$methods == "all") all_methods else strsplit(sim_args$methods, "[,+]")[[1]]
@@ -36,7 +43,7 @@ if(length(methods) == 0 || !all(methods %in% all_methods)){
   stop("--methods must be 'all' or a list of: ", paste(all_methods, collapse = ", "))
 }
 print(paste0('scenario = ', scenario, ', adapt_to_outcome = ', adapt_to_outcome,
-             ', sparse = ', sparse, ', seed = ', seed, ', methods = ', paste(methods, collapse = ',')))
+             ', sparse = ', sparse, ', seed = ', seed, ', methods = ', paste(methods, collapse = ','), ', serial = ', serial))
 
 if(scenario == 1 | scenario == 2 ){
   k <- 10
@@ -61,6 +68,13 @@ if(adapt_to_outcome){
 }
 if(sparse){
   scenario <- scenario + 8
+}
+# serial dependence: folders 17-20 (factors) and 21-24 (errors) for scenarios 1-4
+if(serial == "factors"){
+  scenario <- scenario + 16
+}
+if(serial == "errors"){
+  scenario <- scenario + 20
 }
 
 subsample_index<- 1:100
@@ -102,6 +116,16 @@ idx_cvg=sample(1:p, 100)
 idx_fr=(floor(p * 2 / 3)+1):p
 if(sparse){
   idx_fr = data$sparse_idx
+}
+
+# serial dependence: same loadings and residual variances as the iid setting
+# (gen_factor_data above, same seed), factors and errors redrawn as AR(1)
+if(serial != "none"){
+  ar_data <- simulate_ar1_factors(data$Lambda, data$Sigma, n = n, a = ar_coef[["a"]], b = ar_coef[["b"]])
+  data$Y <- ar_data$Y
+  data$F_mat <- ar_data$factors
+  rm(ar_data)
+  print(paste0("serial dependence: a = ", ar_coef[["a"]], ", b = ", ar_coef[["b"]]))
 }
 
 

@@ -8,12 +8,12 @@
 # Any argument not given (e.g. when run locally) takes its default below.
 # Seeds whose file is missing are reported and left out.
 
-sim_defaults <- list(scenario = "1", adapt_to_outcome = "F", sparse = "F", n_sim = "50")
+sim_defaults <- list(scenario = "1", adapt_to_outcome = "F", sparse = "F", n_sim = "50", serial = "none")
 sim_args <- sim_defaults
 for(a in commandArgs(trailingOnly = TRUE)){
   kv <- regmatches(a, regexec("^--([^=]+)=(.*)$", a))[[1]]
   if(length(kv) != 3 || !(kv[2] %in% names(sim_defaults))){
-    stop("Unknown argument '", a, "'. Use --scenario=, --adapt_to_outcome=, --sparse=, --n_sim=")
+    stop("Unknown argument '", a, "'. Use --scenario=, --adapt_to_outcome=, --sparse=, --n_sim=, --serial=")
   }
   sim_args[[kv[2]]] <- kv[3]
 }
@@ -32,6 +32,10 @@ if(adapt_to_outcome){
 if(sparse){
   scenario <- scenario + 8
 }
+serial <- sim_args$serial
+if(!(serial %in% c("none", "factors", "errors"))) stop("--serial must be none, factors or errors")
+if(serial == "factors") scenario <- scenario + 16
+if(serial == "errors") scenario <- scenario + 20
 
 sc_dir <- file.path("simulations", scenario)
 seed_dir <- file.path(sc_dir, "seeds")
