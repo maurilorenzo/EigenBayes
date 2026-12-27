@@ -34,8 +34,15 @@ if(sparse){
 }
 serial <- sim_args$serial
 if(!(serial %in% c("none", "factors", "errors"))) stop("--serial must be none, factors or errors")
-if(serial == "factors") scenario <- scenario + 16
-if(serial == "errors") scenario <- scenario + 20
+# serial dependence folders, for scenarios s = 1-4 (scenario here is s + 4 adapt + 8 sparse):
+#   factors: 16 + s (iid-setting loadings), 24 + s (adapt), 28 + s (sparse)
+#   errors:  20 + s (iid-setting loadings), 32 + s (adapt), 36 + s (sparse)
+if(serial != "none"){
+  s_base <- scenario - 4 * adapt_to_outcome - 8 * sparse
+  offset <- if(adapt_to_outcome) c(factors = 24, errors = 32) else
+    if(sparse) c(factors = 28, errors = 36) else c(factors = 16, errors = 20)
+  scenario <- s_base + offset[[serial]]
+}
 
 sc_dir <- file.path("simulations", scenario)
 seed_dir <- file.path(sc_dir, "seeds")

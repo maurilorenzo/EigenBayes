@@ -30,11 +30,12 @@ if(is.na(adapt_to_outcome)) stop("--adapt_to_outcome must be T or F")
 if(is.na(sparse)) stop("--sparse must be T or F")
 if(is.na(seed) || seed < 1) stop("--seed must be a positive integer")
 # --serial: "none" (iid rows, default), "factors" (AR(1) factors, a = 0.5, b = 0) or
-# "errors" (AR(1) errors, a = 0, b = 0.5); only with adapt_to_outcome = F, sparse = F.
-# Loadings and residual variances are those of the iid setting with the same seed.
+# "errors" (AR(1) errors, a = 0, b = 0.5); not with both adapt_to_outcome and sparse.
+# Loadings and residual variances are those of the iid setting with the same seed,
+# adapt_to_outcome and sparse.
 serial <- sim_args$serial
 if(!(serial %in% c("none", "factors", "errors"))) stop("--serial must be none, factors or errors")
-if(serial != "none" && (adapt_to_outcome || sparse)) stop("--serial needs --adapt_to_outcome=F --sparse=F")
+if(serial != "none" && adapt_to_outcome && sparse) stop("--serial: not with both --adapt_to_outcome=T and --sparse=T")
 ar_coef <- switch(serial, none = c(a = 0, b = 0), factors = c(a = 0.5, b = 0), errors = c(a = 0, b = 0.5))
 # --methods: "all" (default) or a list separated by "," or "+", e.g. glt,unalce
 all_methods <- c("fable", "bc", "eb", "rotate", "pca", "flash", "ebcd", "glt", "poet", "unalce", "mgsp", "mgsp3000", "poetdd")
@@ -69,12 +70,14 @@ if(adapt_to_outcome){
 if(sparse){
   scenario <- scenario + 8
 }
-# serial dependence: folders 17-20 (factors) and 21-24 (errors) for scenarios 1-4
-if(serial == "factors"){
-  scenario <- scenario + 16
-}
-if(serial == "errors"){
-  scenario <- scenario + 20
+# serial dependence folders, for scenarios s = 1-4 (scenario here is s + 4 adapt + 8 sparse):
+#   factors: 16 + s (iid-setting loadings), 24 + s (adapt), 28 + s (sparse)
+#   errors:  20 + s (iid-setting loadings), 32 + s (adapt), 36 + s (sparse)
+if(serial != "none"){
+  s_base <- scenario - 4 * adapt_to_outcome - 8 * sparse
+  offset <- if(adapt_to_outcome) c(factors = 24, errors = 32) else
+    if(sparse) c(factors = 28, errors = 36) else c(factors = 16, errors = 20)
+  scenario <- s_base + offset[[serial]]
 }
 
 subsample_index<- 1:100

@@ -13,8 +13,9 @@
 # simulations/fig/scenario_<folder>_<metric>.png (any other metric).
 #
 # Scenario folders: 1-4 = scenarios 1-4 (n, p) = (500, 1000), (1000, 1000),
-# (500, 5000), (1000, 5000); +4 = adapt_to_outcome; +8 = sparse; 17-20 = serial
-# dependence in the factors (AR(1), a = 0.5), 21-24 = in the errors (b = 0.5).
+# (500, 5000), (1000, 5000); +4 = adapt_to_outcome; +8 = sparse. Serial dependence,
+# AR(1) factors (a = 0.5): 17-20 (iid-setting loadings), 25-28 (adapt), 29-32 (sparse);
+# AR(1) errors (b = 0.5): 21-24, 33-36 (adapt), 37-40 (sparse).
 
 library(ggplot2)
 
