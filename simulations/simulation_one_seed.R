@@ -12,12 +12,12 @@ source('simulations/helpers_simulations.R')
 #   simulations/<scenario folder>/seeds/<result name>_seed<seed>.csv
 # Use simulations/combine_seeds.R to merge them into the files simulations.R writes.
 
-sim_defaults <- list(scenario = "1", adapt_to_outcome = "F", sparse = "F", seed = "1", methods = "all", serial = "none")
+sim_defaults <- list(scenario = "1", adapt_to_outcome = "F", sparse = "F", seed = "1", methods = "all", serial = "none", resid = "diag")
 sim_args <- sim_defaults
 for(a in commandArgs(trailingOnly = TRUE)){
   kv <- regmatches(a, regexec("^--([^=]+)=(.*)$", a))[[1]]
   if(length(kv) != 3 || !(kv[2] %in% names(sim_defaults))){
-    stop("Unknown argument '", a, "'. Use --scenario=, --adapt_to_outcome=, --sparse=, --seed=, --methods=, --serial=")
+    stop("Unknown argument '", a, "'. Use --scenario=, --adapt_to_outcome=, --sparse=, --seed=, --methods=, --serial=, --resid=")
   }
   sim_args[[kv[2]]] <- kv[3]
 }
@@ -37,6 +37,13 @@ serial <- sim_args$serial
 if(!(serial %in% c("none", "factors", "errors"))) stop("--serial must be none, factors or errors")
 if(serial != "none" && adapt_to_outcome && sparse) stop("--serial: not with both --adapt_to_outcome=T and --sparse=T")
 ar_coef <- switch(serial, none = c(a = 0, b = 0), factors = c(a = 0.5, b = 0), errors = c(a = 0, b = 0.5))
+# --resid: "diag" (independent errors, default) or "block" (cross-sectionally correlated
+# errors, blocks of 5 consecutive variables, rho = 0.6); "block" only with the iid-setting
+# loadings and residual variances (adapt_to_outcome = F, sparse = F, serial = none).
+resid <- sim_args$resid
+if(!(resid %in% c("diag", "block"))) stop("--resid must be diag or block")
+if(resid == "block" && (adapt_to_outcome || sparse || serial != "none")) stop("--resid=block: only with --adapt_to_outcome=F --sparse=F --serial=none")
+block_rho <- 0.6; block_size <- 5L
 # --methods: "all" (default) or a list separated by "," or "+", e.g. glt,unalce
 all_methods <- c("fable", "bc", "eb", "rotate", "pca", "flash", "ebcd", "glt", "poet", "unalce", "mgsp", "mgsp3000", "poetdd")
 methods <- if(sim_args$methods == "all") all_methods else strsplit(sim_args$methods, "[,+]")[[1]]
@@ -44,7 +51,7 @@ if(length(methods) == 0 || !all(methods %in% all_methods)){
   stop("--methods must be 'all' or a list of: ", paste(all_methods, collapse = ", "))
 }
 print(paste0('scenario = ', scenario, ', adapt_to_outcome = ', adapt_to_outcome,
-             ', sparse = ', sparse, ', seed = ', seed, ', methods = ', paste(methods, collapse = ','), ', serial = ', serial))
+             ', sparse = ', sparse, ', seed = ', seed, ', methods = ', paste(methods, collapse = ','), ', serial = ', serial, ', resid = ', resid))
 
 if(scenario == 1 | scenario == 2 ){
   k <- 10
@@ -78,6 +85,10 @@ if(serial != "none"){
   offset <- if(adapt_to_outcome) c(factors = 24, errors = 32) else
     if(sparse) c(factors = 28, errors = 36) else c(factors = 16, errors = 20)
   scenario <- s_base + offset[[serial]]
+}
+# block-correlated errors folders: 40 + s
+if(resid == "block"){
+  scenario <- scenario + 40
 }
 
 subsample_index<- 1:100
@@ -131,9 +142,25 @@ if(serial != "none"){
   print(paste0("serial dependence: a = ", ar_coef[["a"]], ", b = ", ar_coef[["b"]]))
 }
 
+# block-correlated errors: same loadings and residual variances as the iid setting
+# (gen_factor_data above, same seed), factors F and standard-normal draws Z redrawn
+if(resid == "block"){
+  F_block <- matrix(rnorm(n * ncol(data$Lambda)), nrow = n)
+  Z_block <- matrix(rnorm(n * nrow(data$Lambda)), nrow = n)
+  block_data <- simulate_block_residuals(F_block, data$Lambda, Z_block, data$Sigma,
+                                         rho = block_rho, block_size = block_size)
+  data$Y <- block_data$Y
+  data$F_mat <- F_block
+  Sigma_e <- block_data$Sigma_e
+  rm(block_data, F_block, Z_block); gc()
+  print(paste0("block-correlated errors: rho = ", block_rho, ", block size = ", block_size))
+}
+
 
 Lambda_outer_0 <- tcrossprod(data$Lambda)
-Theta_0 <- Lambda_outer_0 + diag(data$Sigma)
+# true covariance: Lambda Lambda' + diag(sigmas_sq), or Lambda Lambda' + Sigma_e with block-correlated errors
+Theta_0 <- if(resid == "block") Lambda_outer_0 + Sigma_e else Lambda_outer_0 + diag(data$Sigma)
+if(resid == "block"){ rm(Sigma_e); gc() }
 X <- data$F_mat %*% t(data$Lambda)
 
 k_bn <- estimate_r_bn(data$Y)

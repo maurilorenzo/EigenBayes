@@ -8,12 +8,12 @@
 # Any argument not given (e.g. when run locally) takes its default below.
 # Seeds whose file is missing are reported and left out.
 
-sim_defaults <- list(scenario = "1", adapt_to_outcome = "F", sparse = "F", n_sim = "50", serial = "none")
+sim_defaults <- list(scenario = "1", adapt_to_outcome = "F", sparse = "F", n_sim = "50", serial = "none", resid = "diag")
 sim_args <- sim_defaults
 for(a in commandArgs(trailingOnly = TRUE)){
   kv <- regmatches(a, regexec("^--([^=]+)=(.*)$", a))[[1]]
   if(length(kv) != 3 || !(kv[2] %in% names(sim_defaults))){
-    stop("Unknown argument '", a, "'. Use --scenario=, --adapt_to_outcome=, --sparse=, --n_sim=, --serial=")
+    stop("Unknown argument '", a, "'. Use --scenario=, --adapt_to_outcome=, --sparse=, --n_sim=, --serial=, --resid=")
   }
   sim_args[[kv[2]]] <- kv[3]
 }
@@ -42,6 +42,13 @@ if(serial != "none"){
   offset <- if(adapt_to_outcome) c(factors = 24, errors = 32) else
     if(sparse) c(factors = 28, errors = 36) else c(factors = 16, errors = 20)
   scenario <- s_base + offset[[serial]]
+}
+# block-correlated errors (--resid=block): folders 40 + s
+resid <- sim_args$resid
+if(!(resid %in% c("diag", "block"))) stop("--resid must be diag or block")
+if(resid == "block" && (adapt_to_outcome || sparse || serial != "none")) stop("--resid=block: only with --adapt_to_outcome=F --sparse=F --serial=none")
+if(resid == "block"){
+  scenario <- scenario + 40
 }
 
 sc_dir <- file.path("simulations", scenario)

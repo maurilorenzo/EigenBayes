@@ -96,6 +96,35 @@ simulate_ar1_factors <- function(Lambda0, sigmas_sq, n, a = 0.5, b = 0.5) {
   list(Y = Y, factors = factors, errors = errors)
 }
 
+# Cross-sectionally correlated errors (EigenBayes_correlated_residuals_simulation.md):
+# y_i = Lambda0 f_i + e_i, e_i ~ N_p(0, Sigma_e), Sigma_e = D_sigma R_rho D_sigma, with
+# R_rho block diagonal over consecutive blocks of block_size variables,
+# (R_rho)_jl = rho^|j - l| within a block and 0 across blocks; rows independent.
+# F: n x k factor scores, Z: n x p standard-normal draws, sigmas_sq: residual variances.
+simulate_block_residuals <- function(F, Lambda0, Z, sigmas_sq,
+                                     rho = 0.6, block_size = 5L) {
+  p <- nrow(Lambda0)
+  stopifnot(ncol(F) == ncol(Lambda0), nrow(Z) == nrow(F), ncol(Z) == p,
+            length(sigmas_sq) == p, all(is.finite(sigmas_sq) & sigmas_sq > 0),
+            abs(rho) < 1, block_size >= 1, block_size == floor(block_size))
+
+  sigma <- sqrt(sigmas_sq)
+  errors <- Z
+  Sigma_e <- matrix(0, nrow = p, ncol = p)
+
+  for (start in seq.int(1L, p, by = block_size)) {
+    j <- seq.int(start, min(start + block_size - 1L, p))
+    R_block <- rho^abs(outer(j, j, FUN = "-"))
+    errors[, j] <- sweep(Z[, j, drop = FALSE] %*% chol(R_block),
+                         2L, sigma[j], FUN = "*")
+    Sigma_e[j, j] <- R_block * outer(sigma[j], sigma[j])
+  }
+
+  list(Y = tcrossprod(F, Lambda0) + errors,
+       Theta0 = tcrossprod(Lambda0) + Sigma_e,
+       Sigma_e = Sigma_e)
+}
+
 gen_factor_data_supp <- function(
     n = 300, p = 200, r=10, psi_min = 0.5, psi_max = 1.5,
     loading_scales = rep(1, 10), pi_sparsity=0.5, u_lim=1) {

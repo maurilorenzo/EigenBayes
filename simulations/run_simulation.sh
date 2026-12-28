@@ -64,17 +64,19 @@ ARGS="--scenario=${SCENARIO} --adapt_to_outcome=${ADAPT} --sparse=${SPARSE}"
 METHODS=${METHODS:-all}
 # serial dependence (one-seed and combine scripts): none (default), factors or errors
 SERIAL=${SERIAL:-none}
-echo "$(date) host=$(hostname) scenario=${SCENARIO} adapt_to_outcome=${ADAPT} sparse=${SPARSE} seed=${SEED} methods=${METHODS:-all} serial=${SERIAL}"
+# errors (one-seed and combine scripts): diag (default) or block (block-correlated, rho = 0.6)
+RESID=${RESID:-diag}
+echo "$(date) host=$(hostname) scenario=${SCENARIO} adapt_to_outcome=${ADAPT} sparse=${SPARSE} seed=${SEED} methods=${METHODS:-all} serial=${SERIAL} resid=${RESID}"
 
 case "$SEED" in
   all)
     Rscript simulations/simulations.R ${ARGS}
     ;;
   combine)
-    Rscript simulations/combine_seeds.R ${ARGS} --n_sim=${N_SIM} --serial=${SERIAL}
+    Rscript simulations/combine_seeds.R ${ARGS} --n_sim=${N_SIM} --serial=${SERIAL} --resid=${RESID}
     ;;
   *)
-    Rscript simulations/simulation_one_seed.R ${ARGS} --seed=${SEED} --methods=${METHODS} --serial=${SERIAL}
+    Rscript simulations/simulation_one_seed.R ${ARGS} --seed=${SEED} --methods=${METHODS} --serial=${SERIAL} --resid=${RESID}
     ;;
 esac
 status=$?
