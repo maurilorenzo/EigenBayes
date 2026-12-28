@@ -43,10 +43,10 @@ if(serial != "none"){
     if(sparse) c(factors = 28, errors = 36) else c(factors = 16, errors = 20)
   scenario <- s_base + offset[[serial]]
 }
-# block-correlated errors (--resid=block): folders 40 + s
+# block-correlated errors (--resid=block): folders 40 + s (iid loadings), 44 + s (adapt), 48 + s (sparse)
 resid <- sim_args$resid
 if(!(resid %in% c("diag", "block"))) stop("--resid must be diag or block")
-if(resid == "block" && (adapt_to_outcome || sparse || serial != "none")) stop("--resid=block: only with --adapt_to_outcome=F --sparse=F --serial=none")
+if(resid == "block" && ((adapt_to_outcome && sparse) || serial != "none")) stop("--resid=block: only with --serial=none, and not with both --adapt_to_outcome=T and --sparse=T")
 if(resid == "block"){
   scenario <- scenario + 40
 }

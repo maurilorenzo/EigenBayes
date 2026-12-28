@@ -38,11 +38,11 @@ if(!(serial %in% c("none", "factors", "errors"))) stop("--serial must be none, f
 if(serial != "none" && adapt_to_outcome && sparse) stop("--serial: not with both --adapt_to_outcome=T and --sparse=T")
 ar_coef <- switch(serial, none = c(a = 0, b = 0), factors = c(a = 0.5, b = 0), errors = c(a = 0, b = 0.5))
 # --resid: "diag" (independent errors, default) or "block" (cross-sectionally correlated
-# errors, blocks of 5 consecutive variables, rho = 0.6); "block" only with the iid-setting
-# loadings and residual variances (adapt_to_outcome = F, sparse = F, serial = none).
+# errors, blocks of 5 consecutive variables, rho = 0.6); "block" with serial = none, and the
+# loadings and residual variances of the iid, adapt or sparse setting (not both adapt and sparse).
 resid <- sim_args$resid
 if(!(resid %in% c("diag", "block"))) stop("--resid must be diag or block")
-if(resid == "block" && (adapt_to_outcome || sparse || serial != "none")) stop("--resid=block: only with --adapt_to_outcome=F --sparse=F --serial=none")
+if(resid == "block" && ((adapt_to_outcome && sparse) || serial != "none")) stop("--resid=block: only with --serial=none, and not with both --adapt_to_outcome=T and --sparse=T")
 block_rho <- 0.6; block_size <- 5L
 # --methods: "all" (default) or a list separated by "," or "+", e.g. glt,unalce
 all_methods <- c("fable", "bc", "eb", "rotate", "pca", "flash", "ebcd", "glt", "poet", "unalce", "mgsp", "mgsp3000", "poetdd")
@@ -86,7 +86,7 @@ if(serial != "none"){
     if(sparse) c(factors = 28, errors = 36) else c(factors = 16, errors = 20)
   scenario <- s_base + offset[[serial]]
 }
-# block-correlated errors folders: 40 + s
+# block-correlated errors folders: 40 + s (iid loadings), 44 + s (adapt), 48 + s (sparse)
 if(resid == "block"){
   scenario <- scenario + 40
 }
