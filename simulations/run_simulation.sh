@@ -64,7 +64,7 @@ ARGS="--scenario=${SCENARIO} --adapt_to_outcome=${ADAPT} --sparse=${SPARSE}"
 METHODS=${METHODS:-all}
 # serial dependence (one-seed and combine scripts): none (default), factors or errors
 SERIAL=${SERIAL:-none}
-# errors (one-seed and combine scripts): diag (default) or block (block-correlated, rho = 0.6)
+# errors (one-seed and combine scripts): diag (default) or block (block-correlated, rho = 0.4)
 RESID=${RESID:-diag}
 echo "$(date) host=$(hostname) scenario=${SCENARIO} adapt_to_outcome=${ADAPT} sparse=${SPARSE} seed=${SEED} methods=${METHODS:-all} serial=${SERIAL} resid=${RESID}"
 

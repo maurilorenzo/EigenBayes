@@ -38,12 +38,12 @@ if(!(serial %in% c("none", "factors", "errors"))) stop("--serial must be none, f
 if(serial != "none" && adapt_to_outcome && sparse) stop("--serial: not with both --adapt_to_outcome=T and --sparse=T")
 ar_coef <- switch(serial, none = c(a = 0, b = 0), factors = c(a = 0.5, b = 0), errors = c(a = 0, b = 0.5))
 # --resid: "diag" (independent errors, default) or "block" (cross-sectionally correlated
-# errors, blocks of 5 consecutive variables, rho = 0.6); "block" with serial = none, and the
+# errors, blocks of 5 consecutive variables, rho = 0.4); "block" with serial = none, and the
 # loadings and residual variances of the iid, adapt or sparse setting (not both adapt and sparse).
 resid <- sim_args$resid
 if(!(resid %in% c("diag", "block"))) stop("--resid must be diag or block")
 if(resid == "block" && ((adapt_to_outcome && sparse) || serial != "none")) stop("--resid=block: only with --serial=none, and not with both --adapt_to_outcome=T and --sparse=T")
-block_rho <- 0.6; block_size <- 5L
+block_rho <- 0.4; block_size <- 5L
 # --methods: "all" (default) or a list separated by "," or "+", e.g. glt,unalce
 all_methods <- c("fable", "bc", "eb", "rotate", "pca", "flash", "ebcd", "glt", "poet", "unalce", "mgsp", "mgsp3000", "poetdd")
 methods <- if(sim_args$methods == "all") all_methods else strsplit(sim_args$methods, "[,+]")[[1]]
@@ -51,7 +51,8 @@ if(length(methods) == 0 || !all(methods %in% all_methods)){
   stop("--methods must be 'all' or a list of: ", paste(all_methods, collapse = ", "))
 }
 print(paste0('scenario = ', scenario, ', adapt_to_outcome = ', adapt_to_outcome,
-             ', sparse = ', sparse, ', seed = ', seed, ', methods = ', paste(methods, collapse = ','), ', serial = ', serial, ', resid = ', resid))
+             ', sparse = ', sparse, ', seed = ', seed, ', methods = ', paste(methods, collapse = ','), ', serial = ', serial, ', resid = ', resid,
+             if(resid == 'block') paste0(', rho = ', block_rho) else ''))
 
 if(scenario == 1 | scenario == 2 ){
   k <- 10
