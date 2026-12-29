@@ -90,7 +90,7 @@ for(name in unique(per_seed$config)){
     geom_boxplot(outlier.size = 1) +
     facet_wrap(~ scenario, ncol = 2) +
     scale_y_log10() +
-    labs(x = "Method", y = "Fitting time (seconds, log scale)", fill = "Method", title = name) +
+    labs(x = "Method", y = "Fitting time (seconds, log scale)", fill = "Method") +
     theme_bw(base_size = 16) +
     theme(axis.text.x = element_text(angle = 45, hjust = 1))
   f_time <- file.path("simulations/fig", paste0("time_", name, ".png"))
