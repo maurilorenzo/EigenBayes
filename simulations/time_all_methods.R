@@ -2,13 +2,17 @@
 # iid, AR(1) serial factors, AR(1) serial errors, block-correlated errors (rho = 0.4).
 # Rows: methods; columns: (n, p) scenarios. GLT, MGSP 10,000 / 5,000 and POET-DD are left out;
 # MGSP = the 3,000 / 1,000 chain.
-#   adapt / sparse: loadings (default adapt = TRUE: the second loadings mechanism)
+#   loadings: loadings mechanism, 1 = dense, 2 = adapt (heterogeneous, default), 3 = sparse,
+#             4 = adapt and sparse (iid only); or by name: "dense", "adapt", "sparse", "adapt_sparse"
 #   units: "sec" (default), "min", "hour"
-time_all_methods <- function(adapt = TRUE, sparse = FALSE, units = c("sec", "min", "hour"),
+time_all_methods <- function(loadings = 2, units = c("sec", "min", "hour"),
                              digits = 1, root = "simulations"){
   units <- match.arg(units)
   div <- c(sec = 1, min = 60, hour = 3600)[[units]]
-  if(adapt && sparse) stop("serial and block settings exist only for adapt or sparse, not both")
+  load_names <- c("dense", "adapt", "sparse", "adapt_sparse")
+  if(is.character(loadings)) loadings <- match(match.arg(loadings, load_names), load_names)
+  if(!(loadings %in% 1:4)) stop("loadings must be 1, 2, 3, 4 or one of ", paste(load_names, collapse = ", "))
+  adapt <- loadings %in% c(2, 4); sparse <- loadings %in% c(3, 4)
   np <- c("n=500, p=1000", "n=1000, p=1000", "n=500, p=5000", "n=1000, p=5000")
   dgms <- list(
     iid             = function(s) s + 4 * adapt + 8 * sparse,
@@ -16,6 +20,7 @@ time_all_methods <- function(adapt = TRUE, sparse = FALSE, units = c("sec", "min
     serial_errors   = function(s) s + if(adapt) 32 else if(sparse) 36 else 20,
     block_errors    = function(s) 40 + s + 4 * adapt + 8 * sparse
   )
+  if(adapt && sparse) dgms <- dgms["iid"]   # serial and block settings exist only for adapt or sparse, not both
   method_label <- function(res){
     m <- sub("_.*$", "", res)
     v <- sub("^[^_]+_", "", res)
@@ -40,7 +45,7 @@ time_all_methods <- function(adapt = TRUE, sparse = FALSE, units = c("sec", "min
                  time = vapply(f, function(x) read.csv(x)$time[1], numeric(1)))
     }))
     cat("\n=== Fitting time in", units, "- mean (sd) [seeds] -", dg,
-        if(adapt) "- adapt loadings" else if(sparse) "- sparse loadings" else "- dense loadings",
+        "-", load_names[loadings], "loadings",
         "- folders", paste(folders, collapse = ", "), "\n")
     if(is.null(d)){ cat("no results\n"); next }
     d$method <- vapply(d$res, method_label, "")
